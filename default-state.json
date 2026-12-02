@@ -1,0 +1,668 @@
+{
+  "schema": 10,
+  "libsVersion": "2026_11_16_09_55",
+  "updatedAt": 1796248006977,
+  "baseProfile": {
+    "name": "wxntreu",
+    "iconIndex": 114,
+    "items": {
+      "Weapon": {
+        "age": 6,
+        "idx": 1,
+        "level": 5,
+        "rarity": "Common",
+        "secondaryStats": [
+          {
+            "statId": "LifeSteal",
+            "value": 7.08
+          }
+        ]
+      },
+      "Helmet": {
+        "age": 4,
+        "idx": 2,
+        "level": 94,
+        "rarity": "Common",
+        "secondaryStats": [
+          {
+            "statId": "LifeSteal",
+            "value": 19.9
+          }
+        ],
+        "skin": {
+          "idx": 28,
+          "type": "Helmet",
+          "stats": {
+            "Health": 0.067
+          },
+          "savedId": "skin_mw9q60al_gadd6p"
+        }
+      },
+      "Body": {
+        "age": 6,
+        "idx": 1,
+        "level": 8,
+        "rarity": "Common",
+        "secondaryStats": [
+          {
+            "statId": "SkillDamageMulti",
+            "value": 18.5
+          }
+        ]
+      },
+      "Gloves": {
+        "age": 5,
+        "idx": 1,
+        "level": 94,
+        "rarity": "Common",
+        "secondaryStats": [
+          {
+            "statId": "MeleeDamageMulti",
+            "value": 48.1
+          }
+        ]
+      },
+      "Belt": {
+        "age": 4,
+        "idx": 1,
+        "level": 30,
+        "rarity": "Common",
+        "secondaryStats": [
+          {
+            "statId": "MeleeDamageMulti",
+            "value": 49.5
+          }
+        ]
+      },
+      "Necklace": {
+        "age": 6,
+        "idx": 1,
+        "level": 11,
+        "rarity": "Common",
+        "secondaryStats": [
+          {
+            "statId": "AttackSpeed",
+            "value": 29.9
+          }
+        ]
+      },
+      "Ring": {
+        "age": 5,
+        "idx": 1,
+        "level": 59,
+        "rarity": "Common",
+        "secondaryStats": [
+          {
+            "statId": "MeleeDamageMulti",
+            "value": 48.4
+          }
+        ]
+      },
+      "Shoe": {
+        "age": 4,
+        "idx": 0,
+        "level": 92,
+        "rarity": "Common",
+        "secondaryStats": [
+          {
+            "statId": "LifeSteal",
+            "value": 20
+          }
+        ]
+      }
+    },
+    "savedItems": {},
+    "techTree": {
+      "Forge": {
+        "0": 5,
+        "1": 5,
+        "2": 5,
+        "3": 5,
+        "4": 5,
+        "5": 1,
+        "6": 5,
+        "7": 5,
+        "8": 5,
+        "9": 5,
+        "10": 5,
+        "11": 5,
+        "12": 5,
+        "13": 3,
+        "14": 5,
+        "15": 1,
+        "16": 2,
+        "17": 1,
+        "18": 1,
+        "19": 1,
+        "20": 1,
+        "21": 1,
+        "22": 1,
+        "23": 1,
+        "24": 1,
+        "25": 1,
+        "26": 1,
+        "27": 1
+      },
+      "Power": {},
+      "SkillsPetTech": {
+        "0": 5,
+        "1": 1,
+        "2": 1,
+        "3": 1,
+        "4": 5,
+        "5": 5,
+        "6": 5,
+        "7": 5,
+        "8": 1,
+        "9": 3,
+        "10": 4,
+        "11": 1,
+        "12": 1,
+        "13": 2,
+        "14": 1,
+        "15": 1,
+        "16": 1,
+        "17": 5,
+        "18": 1,
+        "19": 1
+      },
+      "Clan": {
+        "0": 7,
+        "1": 2,
+        "8": 7,
+        "10": 1,
+        "23": 2,
+        "31": 1,
+        "39": 1,
+        "44": 1,
+        "55": 20,
+        "60": 12
+      }
+    },
+    "pets": {
+      "active": [
+        {
+          "id": 3,
+          "rarity": "Epic",
+          "level": 17,
+          "evolution": 0,
+          "secondaryStats": [
+            {
+              "statId": "AttackSpeed",
+              "value": 32.7
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "rarity": "Epic",
+          "level": 17,
+          "evolution": 0,
+          "secondaryStats": [
+            {
+              "statId": "MeleeDamageMulti",
+              "value": 46
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "rarity": "Epic",
+          "level": 17,
+          "evolution": 0,
+          "secondaryStats": [
+            {
+              "statId": "DoubleDamageChance",
+              "value": 16.4
+            }
+          ]
+        }
+      ],
+      "collection": {},
+      "savedBuilds": []
+    },
+    "mount": {
+      "active": {
+        "rarity": "Common",
+        "id": 0,
+        "level": 60,
+        "secondaryStats": [
+          {
+            "statId": "AttackSpeed",
+            "value": 37.3
+          }
+        ]
+      },
+      "collection": {},
+      "savedBuilds": []
+    },
+    "skins": {
+      "saved": [
+        {
+          "id": "skin_mw9q60al_gadd6p",
+          "type": "Helmet",
+          "idx": 28,
+          "stats": {
+            "Health": 0.067
+          },
+          "level": 0
+        }
+      ]
+    },
+    "skills": {
+      "equipped": [
+        {
+          "id": "Buff",
+          "rarity": "Epic",
+          "level": 10,
+          "evolution": 0,
+          "ascensionLevel": 0
+        },
+        {
+          "id": "RainOfArrows",
+          "rarity": "Epic",
+          "level": 10,
+          "evolution": 0,
+          "ascensionLevel": 0
+        },
+        {
+          "id": "Thorns",
+          "rarity": "Epic",
+          "level": 10,
+          "evolution": 0,
+          "ascensionLevel": 0
+        }
+      ],
+      "collection": {},
+      "passives": {
+        "Meat": 36,
+        "Arrows": 39,
+        "Shout": 37,
+        "Shuriken": 37,
+        "Berserk": 36,
+        "CannonBarrage": 38,
+        "Buff": 10,
+        "Thorns": 10,
+        "RainOfArrows": 10
+      }
+    },
+    "misc": {
+      "forgeLevel": 18,
+      "dungeonLevels": {},
+      "eggSlots": 4,
+      "eggStage": 1,
+      "dungeonKeys": 1,
+      "researchLevel": 1,
+      "useSkinWindup": true,
+      "forgeAscensionLevel": 0,
+      "mountAscensionLevel": 0,
+      "petAscensionLevel": 0,
+      "skillAscensionLevel": 0,
+      "fairy": {
+        "name": null,
+        "level": 1
+      }
+    }
+  },
+  "profile": {
+    "name": "wxntreu",
+    "iconIndex": 114,
+    "items": {
+      "Weapon": {
+        "age": 6,
+        "idx": 1,
+        "level": 5,
+        "rarity": "Common",
+        "secondaryStats": [
+          {
+            "statId": "LifeSteal",
+            "value": 7.08
+          }
+        ]
+      },
+      "Helmet": {
+        "age": 4,
+        "idx": 2,
+        "level": 94,
+        "rarity": "Common",
+        "secondaryStats": [
+          {
+            "statId": "LifeSteal",
+            "value": 19.9
+          }
+        ],
+        "skin": {
+          "idx": 28,
+          "type": "Helmet",
+          "stats": {
+            "Health": 0.067
+          },
+          "savedId": "skin_mw9q60al_gadd6p"
+        }
+      },
+      "Body": {
+        "age": 6,
+        "idx": 1,
+        "level": 8,
+        "rarity": "Common",
+        "secondaryStats": [
+          {
+            "statId": "SkillDamageMulti",
+            "value": 18.5
+          }
+        ]
+      },
+      "Gloves": {
+        "age": 5,
+        "idx": 1,
+        "level": 94,
+        "rarity": "Common",
+        "secondaryStats": [
+          {
+            "statId": "MeleeDamageMulti",
+            "value": 48.1
+          }
+        ]
+      },
+      "Belt": {
+        "age": 4,
+        "idx": 1,
+        "level": 30,
+        "rarity": "Common",
+        "secondaryStats": [
+          {
+            "statId": "MeleeDamageMulti",
+            "value": 49.5
+          }
+        ]
+      },
+      "Necklace": {
+        "age": 6,
+        "idx": 1,
+        "level": 11,
+        "rarity": "Common",
+        "secondaryStats": [
+          {
+            "statId": "AttackSpeed",
+            "value": 29.9
+          }
+        ]
+      },
+      "Ring": {
+        "age": 5,
+        "idx": 1,
+        "level": 59,
+        "rarity": "Common",
+        "secondaryStats": [
+          {
+            "statId": "MeleeDamageMulti",
+            "value": 48.4
+          }
+        ]
+      },
+      "Shoe": {
+        "age": 4,
+        "idx": 0,
+        "level": 92,
+        "rarity": "Common",
+        "secondaryStats": [
+          {
+            "statId": "LifeSteal",
+            "value": 20
+          }
+        ]
+      }
+    },
+    "savedItems": {},
+    "techTree": {
+      "Forge": {
+        "0": 5,
+        "1": 5,
+        "2": 5,
+        "3": 5,
+        "4": 5,
+        "5": 1,
+        "6": 5,
+        "7": 5,
+        "8": 5,
+        "9": 5,
+        "10": 5,
+        "11": 5,
+        "12": 5,
+        "13": 3,
+        "14": 5,
+        "15": 1,
+        "16": 2,
+        "17": 1,
+        "18": 1,
+        "19": 1,
+        "20": 1,
+        "21": 1,
+        "22": 1,
+        "23": 1,
+        "24": 1,
+        "25": 1,
+        "26": 1,
+        "27": 1
+      },
+      "Power": {},
+      "SkillsPetTech": {
+        "0": 5,
+        "1": 1,
+        "2": 1,
+        "3": 1,
+        "4": 5,
+        "5": 5,
+        "6": 5,
+        "7": 5,
+        "8": 1,
+        "9": 3,
+        "10": 4,
+        "11": 1,
+        "12": 1,
+        "13": 2,
+        "14": 1,
+        "15": 1,
+        "16": 1,
+        "17": 5,
+        "18": 1,
+        "19": 1
+      },
+      "Clan": {
+        "0": 7,
+        "1": 2,
+        "8": 7,
+        "10": 1,
+        "23": 2,
+        "31": 1,
+        "39": 1,
+        "44": 1,
+        "55": 20,
+        "60": 12
+      }
+    },
+    "pets": {
+      "active": [
+        {
+          "id": 3,
+          "rarity": "Epic",
+          "level": 17,
+          "evolution": 0,
+          "secondaryStats": [
+            {
+              "statId": "AttackSpeed",
+              "value": 32.7
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "rarity": "Epic",
+          "level": 17,
+          "evolution": 0,
+          "secondaryStats": [
+            {
+              "statId": "MeleeDamageMulti",
+              "value": 46
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "rarity": "Epic",
+          "level": 17,
+          "evolution": 0,
+          "secondaryStats": [
+            {
+              "statId": "DoubleDamageChance",
+              "value": 16.4
+            }
+          ]
+        }
+      ],
+      "collection": {},
+      "savedBuilds": []
+    },
+    "mount": {
+      "active": {
+        "rarity": "Common",
+        "id": 0,
+        "level": 60,
+        "secondaryStats": [
+          {
+            "statId": "AttackSpeed",
+            "value": 37.3
+          }
+        ]
+      },
+      "collection": {},
+      "savedBuilds": []
+    },
+    "skins": {
+      "saved": [
+        {
+          "id": "skin_mw9q60al_gadd6p",
+          "type": "Helmet",
+          "idx": 28,
+          "stats": {
+            "Health": 0.067
+          },
+          "level": 0
+        }
+      ]
+    },
+    "skills": {
+      "equipped": [
+        {
+          "id": "Buff",
+          "rarity": "Epic",
+          "level": 10,
+          "evolution": 0,
+          "ascensionLevel": 0
+        },
+        {
+          "id": "RainOfArrows",
+          "rarity": "Epic",
+          "level": 10,
+          "evolution": 0,
+          "ascensionLevel": 0
+        },
+        {
+          "id": "Thorns",
+          "rarity": "Epic",
+          "level": 10,
+          "evolution": 0,
+          "ascensionLevel": 0
+        }
+      ],
+      "collection": {},
+      "passives": {
+        "Meat": 36,
+        "Arrows": 39,
+        "Shout": 37,
+        "Shuriken": 37,
+        "Berserk": 36,
+        "CannonBarrage": 38,
+        "Buff": 10,
+        "Thorns": 10,
+        "RainOfArrows": 10
+      }
+    },
+    "misc": {
+      "forgeLevel": 18,
+      "dungeonLevels": {},
+      "eggSlots": 4,
+      "eggStage": 1,
+      "dungeonKeys": 1,
+      "researchLevel": 1,
+      "useSkinWindup": true,
+      "forgeAscensionLevel": 0,
+      "mountAscensionLevel": 0,
+      "petAscensionLevel": 0,
+      "skillAscensionLevel": 0,
+      "fairy": {
+        "name": null,
+        "level": 1
+      }
+    }
+  },
+  "fights": [
+    {
+      "key": "c1",
+      "title": "Кампания (текущий)",
+      "type": "main",
+      "tier": 9,
+      "stage": 3,
+      "diff": 0,
+      "role": "primary"
+    },
+    {
+      "key": "c2",
+      "title": "Кампания (следующий)",
+      "type": "main",
+      "tier": 9,
+      "stage": 4,
+      "diff": 0,
+      "role": "campaign"
+    },
+    {
+      "key": "ham",
+      "title": "Вор молотов",
+      "type": "hammer",
+      "tier": 5,
+      "stage": 10,
+      "diff": 0,
+      "role": "dungeon"
+    },
+    {
+      "key": "skl",
+      "title": "Подземелье навыков",
+      "type": "skill",
+      "tier": 5,
+      "stage": 3,
+      "diff": 0,
+      "role": "dungeon"
+    },
+    {
+      "key": "egg",
+      "title": "Подземелье яиц",
+      "type": "egg",
+      "tier": 4,
+      "stage": 9,
+      "diff": 0,
+      "role": "dungeon"
+    },
+    {
+      "key": "pot",
+      "title": "Зомби-натиск",
+      "type": "potion",
+      "tier": 5,
+      "stage": 3,
+      "diff": 0,
+      "role": "dungeon"
+    }
+  ],
+  "droppedPets": [],
+  "historyLog": [],
+  "engineOutdatedReason": ""
+}

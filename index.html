@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#185749">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>Forge Check v4.0</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" href="./icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main>
+  <div id="bootMsg" class="boot">Загрузка базы Forge Master...</div>
+  <div id="appRoot" hidden>
+    <div class="top">
+      <div>
+        <h1>Forge Check <small>v4.0</small></h1>
+        <p id="metaLine" class="meta"></p>
+      </div>
+    </div>
+
+    <div id="rebuildBanner" class="banner" hidden>
+      <b>⚠️ Пересоздавай движок (крупное обновление игры)</b>
+      <span id="rebuildReason"></span>
+      <div style="margin-top:4px"><small>Нужно обновить engine.js из актуального ForgeMaster Helper.</small></div>
+    </div>
+
+    <section>
+      <form id="form">
+        <div class="modebar">
+          <label>Что проверяем:
+            <select id="kind">
+              <option value="item">Экипировка (ковка)</option>
+              <option value="mount">Маунт</option>
+              <option value="pets">Питомцы (перебор троек)</option>
+              <option value="skills">Навыки и фея (подбор)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="grid">
+          <div id="itemFields" class="subgrid">
+            <label>Слот<select id="slot"></select></label>
+            <label>Эпоха<select id="age"></select></label>
+            <label id="modelbox">Оружие<select id="model"></select></label>
+          </div>
+          <div id="mountFields" class="subgrid" hidden>
+            <label>Редкость<select id="mountRarity"></select></label>
+            <label id="mountModelBox">Маунт<select id="mountModel"></select></label>
+          </div>
+          <div id="singleStatFields" class="subgrid">
+            <label>Уровень<input id="level" class="autoselect" type="number" min="1" max="99" step="1" value="60"></label>
+            <label>Сабстат 1<select id="stat"></select></label>
+            <label>Процент 1<input id="roll" class="autoselect" type="text" inputmode="decimal" value="45"></label>
+            <label>Сабстат 2
+              <div class="inlinefield">
+                <select id="stat2"></select>
+                <button id="clearStat2Btn" type="button" class="secondary mini" title="Убрать 2-й сабстат" hidden>×</button>
+              </div>
+            </label>
+            <label id="roll2box" hidden>Процент 2<input id="roll2" class="autoselect" type="text" inputmode="decimal" value="20"></label>
+          </div>
+        </div>
+
+        <div id="mountOpts" hidden>
+          <p id="mountUniformNote" hidden style="font-size:13px;color:#4a605f"></p>
+          <label class="checkinline">
+            <input id="mountEqualizeLevel" type="checkbox">
+            Уравнять уровень с текущим маунтом (оценить потенциал нового ранга до прокачки)
+          </label>
+        </div>
+
+        <div id="petsPoolBox" hidden>
+          <div class="petbox">
+            <h3>Текущие активные питомцы</h3>
+            <div id="activePetsList"></div>
+            <label class="checkinline"><input id="petsIncludeActive" type="checkbox" checked> Перебирать текущих + скамейку ниже</label>
+            <label class="checkinline"><input id="petsEqualizeLevel" type="checkbox" checked> Уравнять уровни по основе (~100% перенос при слиянии)</label>
+          </div>
+          <div class="petbox">
+            <h3>Скамейка выпавших питомцев</h3>
+            <div class="grid">
+              <label>Редкость<select id="dropPetRarity"></select></label>
+              <label>Питомец<select id="dropPetModel"></select></label>
+              <label>Уровень<input id="dropPetLevel" class="autoselect" type="number" min="1" max="99" step="1" value="1"></label>
+              <label>Сабстат 1<select id="dropPetStat1"></select></label>
+              <label id="dropPetRoll1box">Процент 1<input id="dropPetRoll1" class="autoselect" type="text" inputmode="decimal" value="30"></label>
+              <label>Сабстат 2<select id="dropPetStat2"></select></label>
+              <label id="dropPetRoll2box" hidden>Процент 2<input id="dropPetRoll2" class="autoselect" type="text" inputmode="decimal" value="15"></label>
+            </div>
+            <div class="actions">
+              <button id="addDropPetBtn" type="button" class="secondary">+ Добавить на скамейку</button>
+              <button id="clearDropPetsBtn" type="button" class="secondary">Очистить скамейку</button>
+            </div>
+            <div id="droppedPetsList" style="margin-top:8px"></div>
+          </div>
+          <div class="actions">
+            <button id="runPetsOptBtn" type="button">Подобрать лучшую тройку</button>
+          </div>
+        </div>
+
+        <div id="skillsPoolBox" hidden>
+          <div class="petbox">
+            <h3>Подбор тройки навыков и сезонной феи</h3>
+            <p id="activeSkillsSummary" style="font-size:13.5px"></p>
+            <div id="skillsCheckList"></div>
+            <div class="grid" style="margin-top:10px">
+              <label>Добавить навык<select id="addExtraSkillSelect"></select></label>
+              <label>Тест феи сезона
+                <select id="fairyTestMode">
+                  <option value="all">Перебрать все (Lora / Mira / Tira / нет)</option>
+                  <option value="current">Оставить текущую фею</option>
+                </select>
+              </label>
+              <label>Уровень феи<input id="fairyTestLevel" class="autoselect" type="number" min="1" max="20" value="1"></label>
+            </div>
+          </div>
+          <div class="actions">
+            <button id="runSkillsOptBtn" type="button">Подобрать лучшие навыки и фею</button>
+          </div>
+        </div>
+
+        <p id="current"></p>
+        <div class="actions">
+          <button id="submit" type="submit">Проверить предмет</button>
+          <button id="undo" type="button" class="secondary" hidden>Отменить последнюю замену</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="panel" hidden aria-live="polite">
+      <h2 id="verdict"></h2>
+      <p id="reason"></p>
+      <div class="actions" style="margin-top:8px">
+        <button id="inlineAutoStages" type="button" hidden>Найти новые этапы (авто)</button>
+      </div>
+      <table id="table"></table>
+      <div id="statsbox" class="stats"></div>
+      <p id="diff"></p>
+      <div class="actions">
+        <button id="apply" type="button" class="secondary" hidden>Я надел эту вещь в игре</button>
+      </div>
+    </section>
+
+    <details>
+      <summary>Аналитика билда (брейкпоинты, сабстаты, разбор статов)</summary>
+      <p><small>Не влияет на вердикты «Надеть / Продать» — справочник, когда упёрся в стену.</small></p>
+      <div class="petbox">
+        <h3>Ступеньки (брейкпоинты) 10 Гц</h3>
+        <div id="breakpointsBox"></div>
+      </div>
+      <div class="petbox">
+        <h3>Рейтинг ценности сабстатов под текущую стену</h3>
+        <p><small>По очереди докидывает +50% от макс. ролла каждого сабстата и прогоняет 128 боёв кампании.</small></p>
+        <div class="actions"><button id="runSubstatRankBtn" type="button" class="secondary">Посчитать рейтинг сабстатов</button></div>
+        <div id="substatRankOut" style="margin-top:8px"></div>
+      </div>
+      <div class="petbox">
+        <h3>Разбор итоговых статов</h3>
+        <div id="attributionBox" class="attrgrid"></div>
+      </div>
+    </details>
+
+    <details>
+      <summary>Журнал последних проверок</summary>
+      <div id="historyBox" style="margin-top:8px"></div>
+      <div class="actions"><button id="clearHistoryBtn" type="button" class="secondary mini">Очистить журнал</button></div>
+    </details>
+
+    <details>
+      <summary>Этапы для проверки и автопоиск «стен»</summary>
+      <div class="actions">
+        <button id="autoStagesBtn" type="button">Найти мои текущие этапы (авто)</button>
+        <small id="stagesStatus"></small>
+      </div>
+      <div class="grid" style="margin-top:12px">
+        <label>Кампания (текущий)
+          <div class="stagepair">
+            <input id="f_c1" type="text">
+            <select id="f_c1_diff"><option value="0">Обычн.</option><option value="1">Сложн.</option><option value="2">Кошмар</option></select>
+          </div>
+        </label>
+        <label>Кампания (следующий)
+          <div class="stagepair">
+            <input id="f_c2" type="text">
+            <select id="f_c2_diff"><option value="0">Обычн.</option><option value="1">Сложн.</option><option value="2">Кошмар</option></select>
+          </div>
+        </label>
+        <label>Вор молотов<input id="f_ham" type="text"></label>
+        <label>Подземелье навыков<input id="f_skl" type="text"></label>
+        <label>Подземелье яиц<input id="f_egg" type="text"></label>
+        <label>Зомби-натиск<input id="f_pot" type="text"></label>
+      </div>
+      <div class="actions"><button id="fightsSave" type="button" class="secondary">Сохранить вручную</button></div>
+    </details>
+
+    <details>
+      <summary>Профиль, экспорт и синхронизация ПК ↔ Pixel</summary>
+      <p>Загрузи свежий JSON из ForgeMaster Helper после прокачки дерева технологий, скинов или вознесения.</p>
+      <div id="dropzone" class="dropzone">
+        Перетащи файл <b>.json</b> сюда или выбери его:<br>
+        <input id="importFile" type="file" accept=".json,application/json">
+      </div>
+      <p id="importStatus"></p>
+      <textarea id="importJson" placeholder="Или вставь JSON-экспорт профиля сюда..."></textarea>
+      <div class="actions">
+        <button id="importBtn" type="button">Загрузить из текста</button>
+        <button id="exportBtn" type="button" class="secondary">Скопировать JSON</button>
+        <button id="downloadJsonBtn" type="button" class="secondary">Скачать JSON</button>
+        <button id="reset" type="button" class="secondary">Сбросить к базовому</button>
+      </div>
+      <div class="petbox">
+        <h3>Облачная синхронизация через приватный GitHub Gist (по желанию)</h3>
+        <p><small>Токен хранится только локально на устройстве и никуда не экспортируется. При первой отправке Gist ID создастся сам — просто перенеси его на второе устройство.</small></p>
+        <div class="grid">
+          <label>GitHub Token (право: gist)<input id="gistToken" type="password" placeholder="ghp_..."></label>
+          <label>Gist ID<input id="gistId" type="text" placeholder="создастся автоматически"></label>
+        </div>
+        <div class="actions">
+          <button id="gistPushBtn" type="button" class="secondary">⬆ Отправить в Gist</button>
+          <button id="gistPullBtn" type="button" class="secondary">⬇ Загрузить из Gist</button>
+        </div>
+        <p id="gistStatus"></p>
+      </div>
+    </details>
+
+    <details>
+      <summary>Обновление базы игры и правила оценки</summary>
+      <p>Версия игровых таблиц: <b id="dbVersion"></b> (источник: 1vcian/fm).</p>
+      <div class="actions">
+        <button id="updateDbBtn" type="button" class="secondary">Проверить и обновить базу с GitHub</button>
+        <small id="dbStatus"></small>
+      </div>
+      <p style="margin-top:12px"><b>Приоритет кампании:</b> 512 парных боёв на каждый из 6 этапов (95%-й ДИ). Просадка кампании всегда даёт «Продать», уверенный рост — «Надеть». Все 4 данжа решают только ничью в кампании.</p>
+    </details>
+  </div>
+</main>
+<script src="./engine.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>

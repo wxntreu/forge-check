@@ -1,0 +1,1779 @@
+(function runForgeApp() {
+    const $ = id => document.getElementById(id);
+    const escHtml = s => String(s || '').replace(/[&<>"']/g, c => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+
+    const { calculateStats } = load('utils/statEngine.js');
+    const { mainBattleWins, dungeonBattleWins } = load('utils/BattleSimulator.js');
+    const { attackCycleTicks, attackIntervalSeconds } = load('utils/constants.js');
+    const { cooldownBreakpoints, skillPhaseTicks } = load('engine/skills.js');
+    const { TOTAL_DAMAGE_KEY, TOTAL_HEALTH_KEY, TOTAL_POWER_KEY } = load('types/statAttribution.js');
+
+    const STORAGE_KEY = 'fm-forge-check-v4-state';
+    const GIST_KEY = 'fm-forge-check-gist';
+    const IDB_NAME = 'forge-check-db';
+    const IDB_STORE = 'kv';
+
+    const SLOTS = {
+      Belt: 'Пояс', Weapon: 'Оружие', Helmet: 'Шлем', Body: 'Броня',
+      Shoe: 'Обувь', Gloves: 'Перчатки', Necklace: 'Ожерелье', Ring: 'Кольцо'
+    };
+    const SLOT_TO_JSON = { Body: 'Armour', Shoe: 'Shoes' };
+    const RARITIES = ['Common', 'Rare', 'Epic', 'Legendary', 'Ultimate', 'Mythic', 'Heroic', 'Infinite', 'Eternal'];
+    const RARITY_RU = {
+      Common: 'Обычный', Rare: 'Редкий', Epic: 'Эпический', Legendary: 'Легендарный',
+      Ultimate: 'Ультимативный', Mythic: 'Мифический', Heroic: 'Героический',
+      Infinite: 'Бесконечный', Eternal: 'Вечный'
+    };
+    const AGE_NAMES = {
+      0: 'Первобытная', 1: 'Средневековье', 2: 'Раннее Новое', 3: 'Новое время',
+      4: 'Космос', 5: 'Межзвёздная', 6: 'Мультивселенная', 7: 'Квантовая',
+      8: 'Подземный мир', 9: 'Божественная', 10: 'Эпоха 11', 11: 'Эпоха 12', 12: 'Эпоха 13'
+    };
+    const WEAPONS_RU = {
+      4: ['Бластер', 'Робо-меч', 'Сабля', 'Космическое оружие', 'Космический пистолет'],
+      5: ['Двойная сабля', 'Ионный бластер', 'Изобарический резак', 'Свет и щит', 'Плазменная винтовка', 'Лучевое оружие'],
+      6: ['Проецируемая сабля', 'Копьё', 'Трезубец', 'Виртуальный лук', 'Виртуальный пистолет', 'Виртуальный меч']
+    };
+    const STAT_NAMES = {
+      MeleeDamageMulti: 'Урон ближнего боя', DamageMulti: 'Урон', LifeSteal: 'Вампиризм',
+      AttackSpeed: 'Скорость атаки', DoubleDamageChance: 'Двойной шанс', HealthMulti: 'Здоровье',
+      HealthRegen: 'Регенерация здоровья', BlockChance: 'Шанс блока', CriticalChance: 'Шанс крита',
+      CriticalMulti: 'Критический урон', RangedDamageMulti: 'Урон дальнего боя',
+      SkillDamageMulti: 'Урон навыков', SkillHealthMulti: 'Лечение навыков',
+      SkillCooldownMulti: 'Сокращение перезарядки', MoveSpeed: 'Скорость движения',
+      AttackRange: 'Дальность атаки', ReflectChance: 'Шанс отражения',
+      CriticalDamageReduction: 'Снижение крит. урона', NthAttackDamageMulti: 'Урон каждой 5-й атаки'
+    };
+    const SKILL_NAMES = {
+      Meat: 'Мясо (Хил)', Morale: 'Мораль (Бафф)', Arrows: 'Стрелы', Shuriken: 'Сюрикены',
+      Shout: 'Крик', Meteorite: 'Метеорит', Berserk: 'Берсерк (Бафф)', Stampede: 'Табун',
+      Thorns: 'Шипы', Bomb: 'Бомба', Worm: 'Червь', Lightning: 'Молния',
+      Buff: 'Бафф', HigherMorale: 'Высшая мораль', RainOfArrows: 'Дождь стрел',
+      StrafeRun: 'Авиаудар', CannonBarrage: 'Залп пушек', Drone: 'Дрон',
+      InfiniteRenewal: 'Бескон. обновление', DeathStar: 'Звезда смерти', Stomp: 'Топот',
+      GhostRush: 'Натиск призраков', RisingBlades: 'Клинки', GiantForge: 'Гигант. кузня',
+      FiringSquad: 'Расстрел', BarrelRoll: 'Бочки', EternalLeaves: 'Вечные листья'
+    };
+    const FAIRY_INFO = {
+      Lora: 'Lora (+урон каждой 5-й атаки)',
+      Mira: 'Mira (-входящий крит от КД)',
+      Tira: 'Tira (+урон от % здоровья)'
+    };
+    const KNOWN_ENGINE_STATS = new Set([
+      'DamageMulti', 'HealthMulti', 'MeleeDamageMulti', 'RangedDamageMulti',
+      'CriticalChance', 'CriticalMulti', 'CriticalDamage', 'DoubleDamageChance',
+      'AttackSpeed', 'LifeSteal', 'HealthRegen', 'BlockChance',
+      'SkillCooldownMulti', 'TimerSpeed', 'SkillDamageMulti', 'SkillHealthMulti',
+      'MoveSpeed', 'CriticalDamageReduction', 'NthAttackDamageMulti', 'AttackRange', 'ReflectChance'
+    ]);
+    const DIFF_SHORT = ['Обычн.', 'Сложн.', 'Кошмар'];
+
+    const fmt = (n, d = 1) => Number(n).toLocaleString('ru-RU', { maximumFractionDigits: d });
+    const fmtInt = n => Math.round(n).toLocaleString('ru-RU');
+    const fmtDeltaPct = (a, b) => {
+      if (!a) return '';
+      const pct = ((b - a) / a) * 100;
+      return ' (' + (pct >= 0 ? '+' : '') + fmt(pct, 1) + '%)';
+    };
+
+    let libs = null;
+    let state = null;
+    let historyStack = [];
+    let candidateProfile = null;
+    let candidateSummary = '';
+    let workerPool = null;
+    let workersDisabled = false;
+
+    function idbOpen() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => req.result.createObjectStore(IDB_STORE);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    async function idbGet(key) {
+      try {
+        const db = await idbOpen();
+        return await new Promise((res, rej) => {
+          const tx = db.transaction(IDB_STORE, 'readonly');
+          const r = tx.objectStore(IDB_STORE).get(key);
+          r.onsuccess = () => res(r.result);
+          r.onerror = () => rej(r.error);
+        });
+      } catch { return null; }
+    }
+    async function idbSet(key, val) {
+      try {
+        const db = await idbOpen();
+        await new Promise((res, rej) => {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          const r = tx.objectStore(IDB_STORE).put(val, key);
+          r.onsuccess = () => res();
+          r.onerror = () => rej(r.error);
+        });
+      } catch {}
+    }
+
+    function resetWorkers() {
+      if (workerPool) {
+        workerPool.workers.forEach(w => { try { w.terminate(); } catch {} });
+        workerPool = null;
+      }
+    }
+
+    async function getWorkerPool() {
+      if (workersDisabled || typeof Worker === 'undefined') return null;
+      if (workerPool) return workerPool;
+      try {
+        const count = Math.min(4, Math.max(2, (navigator.hardwareConcurrency || 4) - 1));
+        const workers = [];
+        await new Promise((resolve, reject) => {
+          let ready = 0;
+          const timer = setTimeout(() => reject(new Error('worker timeout')), 5000);
+          for (let i = 0; i < count; i++) {
+            const w = new Worker('./worker.js');
+            w.onerror = err => { clearTimeout(timer); reject(err); };
+            w.onmessage = e => {
+              if (e.data?.cmd === 'ready') {
+                ready++;
+                if (ready === count) { clearTimeout(timer); resolve(); }
+              }
+            };
+            w.postMessage({ cmd: 'init', libs });
+            workers.push(w);
+          }
+        });
+        workerPool = { workers };
+        return workerPool;
+      } catch {
+        resetWorkers();
+        workersDisabled = true;
+        return null;
+      }
+    }
+
+    async function runWorkerTasks(tasks, syncFallback, onProgress) {
+      const pool = await getWorkerPool();
+      const results = new Array(tasks.length);
+      if (pool && tasks.length) {
+        try {
+          await new Promise((resolve, reject) => {
+            let next = 0, done = 0;
+            const dispatch = w => {
+              if (next >= tasks.length) return;
+              const id = next++;
+              w.postMessage({ ...tasks[id], id });
+            };
+            pool.workers.forEach(w => {
+              w.onerror = err => reject(err);
+              w.onmessage = e => {
+                if (e.data?.cmd !== 'taskDone') return;
+                results[e.data.id] = e.data.res;
+                done++;
+                if (onProgress) onProgress(done, tasks.length, pool.workers.length);
+                if (done === tasks.length) resolve();
+                else dispatch(w);
+              };
+              dispatch(w);
+            });
+          });
+          return results;
+        } catch {
+          resetWorkers();
+          workersDisabled = true;
+        }
+      }
+      for (let i = 0; i < tasks.length; i++) {
+        if (results[i] !== undefined) continue;
+        results[i] = syncFallback(tasks[i]);
+        if (onProgress) onProgress(i + 1, tasks.length, 1);
+        await new Promise(ok => setTimeout(ok, 0));
+      }
+      return results;
+    }
+
+    function runFightSync(stats, p, f, from, to) {
+      const r = f.type === 'main'
+        ? mainBattleWins(stats, p, f.tier - 1, f.stage - 1, f.diff || 0, libs, from, to)
+        : dungeonBattleWins(stats, p, f.type, (f.tier - 1) * 10 + (f.stage - 1), libs, from, to);
+      return r || { wins: 0, lostProgress: 0 };
+    }
+
+    function checkEngineHealth() {
+      const reasons = [];
+      const unknownStats = Object.keys(libs.secondaryStatLibrary || {}).filter(k => !KNOWN_ENGINE_STATS.has(k));
+      if (unknownStats.length) reasons.push(`новые сабстаты (${unknownStats.join(', ')})`);
+      const fairyName = state.profile?.misc?.fairy?.name;
+      if (fairyName && !['Lora', 'Mira', 'Tira'].includes(fairyName)) reasons.push(`новая фея (${fairyName})`);
+      if (state.engineOutdatedReason) reasons.push(state.engineOutdatedReason);
+      const banner = $('rebuildBanner');
+      if (reasons.length) {
+        banner.hidden = false;
+        $('rebuildReason').textContent = 'Пересоздавай движок — обнаружены изменения механик: ' + reasons.join('; ') + '.';
+      } else {
+        banner.hidden = true;
+      }
+    }
+
+    function availableAges() {
+      const found = new Set();
+      for (const k of Object.keys(libs.itemBalancingLibrary || {})) {
+        const m = k.match(/'Age': (\d+)/);
+        if (m) {
+          const a = Number(m[1]);
+          if (a >= 0 && a < 100) found.add(a);
+        }
+      }
+      return [...found].sort((a, b) => a - b);
+    }
+
+    function availableSubstats() {
+      const lib = libs.secondaryStatLibrary || {};
+      const entries = [];
+      for (const [k, label] of Object.entries(STAT_NAMES)) if (lib[k]) entries.push([k, label]);
+      for (const k of Object.keys(lib)) if (!STAT_NAMES[k]) entries.push([k, k]);
+      return entries;
+    }
+
+    function weaponModelsForAge(age) {
+      if (WEAPONS_RU[age]) return WEAPONS_RU[age].map((label, idx) => [idx, label]);
+      const out = [];
+      for (let i = 0; i < 20; i++) {
+        const row = libs.weaponLibrary?.[`{'Age': ${age}, 'Type': 'Weapon', 'Idx': ${i}}`];
+        if (!row) continue;
+        const isRanged = typeof row.IsRanged === 'boolean' ? row.IsRanged : (row.AttackRange || 0) >= 1;
+        out.push([i, `Модель #${i + 1} (${isRanged ? 'Дальнее' : 'Ближнее'})`]);
+      }
+      return out.length ? out : [[0, 'Модель #1']];
+    }
+
+    function validItemIdx(slot, age, preferredIdx) {
+      const type = SLOT_TO_JSON[slot] || slot;
+      const lib = libs.itemBalancingLibrary || {};
+      if (preferredIdx !== undefined && lib[`{'Age': ${age}, 'Type': '${type}', 'Idx': ${preferredIdx}}`]) return preferredIdx;
+      for (let i = 0; i < 20; i++) if (lib[`{'Age': ${age}, 'Type': '${type}', 'Idx': ${i}}`]) return i;
+      return 0;
+    }
+
+    function availableRarities(upgradeLib) {
+      const keys = Object.keys(upgradeLib || {});
+      const ordered = RARITIES.filter(r => keys.includes(r));
+      for (const k of keys) if (!ordered.includes(k)) ordered.push(k);
+      return ordered.length ? ordered : ['Common', 'Rare', 'Epic', 'Legendary', 'Ultimate', 'Mythic'];
+    }
+
+    function mountRowsForRarity(rarity) {
+      const out = [];
+      for (const [k, v] of Object.entries(libs.mountLibrary || {})) {
+        const m = k.match(/'Rarity': '([^']+)', 'Id': (\d+)/);
+        if (m && m[1] === rarity) {
+          const rad = typeof v.ColliderRadius === 'number' ? Math.round(v.ColliderRadius * 100) / 100 : null;
+          const off = `${Math.round((v.UnitOffset?.X || 0) * 100)},${Math.round((v.UnitOffset?.Y || 0) * 100)}`;
+          out.push({ id: Number(m[2]), rad, off });
+        }
+      }
+      out.sort((a, b) => a.id - b.id);
+      return out.length ? out : [{ id: 0, rad: 0.6, off: '0,0' }];
+    }
+
+    function petModelsForRarity(rarity) {
+      const typeRu = { Damage: 'Атака', Health: 'Здоровье', Balanced: 'Баланс' };
+      const out = [];
+      for (const [k, v] of Object.entries(libs.petLibrary || {})) {
+        const m = k.match(/'Rarity': '([^']+)', 'Id': (\d+)/);
+        if (m && m[1] === rarity) {
+          const t = typeRu[v.Type] || v.Type || '';
+          out.push([Number(m[2]), `Питомец #${Number(m[2]) + 1}${t ? ' (' + t + ')' : ''}`]);
+        }
+      }
+      out.sort((a, b) => a[0] - b[0]);
+      return out.length ? out : [[0, 'Питомец #1']];
+    }
+
+    function maxLevelInUpgrade(upgradeLib, rarity) {
+      const list = upgradeLib?.[rarity]?.LevelInfo;
+      if (!Array.isArray(list) || !list.length) return 100;
+      return Math.max(99, Math.max(...list.map(x => Number(x.Level) || 0)) + 1);
+    }
+
+    function formatItemSubs(item) {
+      return (item?.secondaryStats || [])
+        .map(s => (STAT_NAMES[s.statId] || s.statId) + ' ' + fmt(s.value, 2) + '%')
+        .join(' + ') || 'без сабстатов';
+    }
+
+    function petShortLabel(pet, idxLabel) {
+      const rName = RARITY_RU[pet.rarity] || pet.rarity;
+      const pid = Number(pet.id) || 0;
+      const mLabel = petModelsForRarity(pet.rarity).find(([i]) => i === pid)?.[1] || `Питомец #${pid + 1}`;
+      return `${idxLabel ? idxLabel + ' · ' : ''}${rName} · ${mLabel} · ур. ${pet.level} · ${formatItemSubs(pet)}`;
+    }
+
+    function fightLabel(f) {
+      const d = f.type === 'main' && f.diff > 0 ? ` (${DIFF_SHORT[f.diff] || ('Сл.' + f.diff)})` : '';
+      const short = { c1: 'Кампания', c2: 'Кампания', ham: 'Вор молотов', skl: 'Навыки', egg: 'Яйца', pot: 'Зомби-натиск' }[f.key] || f.title;
+      return `${short} ${f.tier}‑${f.stage}${d}`;
+    }
+
+    function options(id, entries) {
+      $(id).replaceChildren(...entries.map(([value, label]) => new Option(label, value)));
+    }
+
+    function persistState() {
+      state.updatedAt = Date.now();
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+      refreshHeader();
+      renderHistory();
+      renderAnalyticsStatic();
+    }
+
+    function pushHistoryEntry(entry) {
+      state.historyLog = [
+        { time: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }), ...entry },
+        ...(state.historyLog || [])
+      ].slice(0, 15);
+      persistState();
+    }
+
+    function refreshHeader() {
+      const pName = state.profile.name || 'Профиль';
+      $('metaLine').textContent = `Профиль: ${pName} · Кампания: ${fightLabel(state.fights[0])}, ${fightLabel(state.fights[1])} · База: ${state.libsVersion}`;
+      $('dbVersion').textContent = state.libsVersion;
+    }
+
+    function refreshDropdowns() {
+      const curSlot = $('slot').value || 'Weapon';
+      const curStat1 = $('stat').value;
+      const curStat2 = $('stat2').value;
+      options('slot', Object.entries(SLOTS));
+      options('age', availableAges().map(a => [a, AGE_NAMES[a] || ('Эпоха ' + (a + 1))]));
+      const petRars = availableRarities(libs.petUpgradeLibrary).map(r => [r, RARITY_RU[r] || r]);
+      options('mountRarity', availableRarities(libs.mountUpgradeLibrary).map(r => [r, RARITY_RU[r] || r]));
+      options('dropPetRarity', petRars);
+      if (petRars.some(x => x[0] === 'Epic')) $('dropPetRarity').value = 'Epic';
+      options('dropPetModel', petModelsForRarity($('dropPetRarity').value));
+      const subs = availableSubstats();
+      options('dropPetStat1', [...subs, ['', 'Без сабстата']]);
+      options('dropPetStat2', [['', 'Нет'], ...subs]);
+      options('stat', subs);
+      options('stat2', [['', 'Нет (1 сабстат)'], ...subs]);
+      if ([...$('slot').options].some(o => o.value === curSlot)) $('slot').value = curSlot;
+      if (curStat1 && [...$('stat').options].some(o => o.value === curStat1)) $('stat').value = curStat1;
+      if (curStat2 && [...$('stat2').options].some(o => o.value === curStat2)) $('stat2').value = curStat2;
+      $('dropPetRoll1box').hidden = !$('dropPetStat1').value;
+      $('dropPetRoll2box').hidden = !$('dropPetStat2').value;
+      $('clearStat2Btn').hidden = !$('stat2').value;
+    }
+
+    function updateModels() {
+      const kind = $('kind').value;
+      if (kind === 'item') {
+        const slot = $('slot').value;
+        const age = Number($('age').value);
+        $('modelbox').hidden = slot !== 'Weapon';
+        if (slot === 'Weapon') options('model', weaponModelsForAge(age));
+      } else if (kind === 'mount') {
+        const rarity = $('mountRarity').value;
+        const rows = mountRowsForRarity(rarity);
+        const allSame = rows.every(r => r.rad === rows[0].rad && r.off === rows[0].off);
+        options('mountModel', rows.map(r => [r.id, `Маунт #${r.id + 1}${r.rad ? ' · радиус ' + fmt(r.rad, 2) : ''}`]));
+        $('mountModelBox').hidden = allSame;
+        $('mountUniformNote').hidden = !allSame;
+        if (allSame && rows[0].rad) {
+          $('mountUniformNote').textContent = `У всех маунтов этой редкости одинаковый радиус (${fmt(rows[0].rad, 2)}) — модель выбирать не нужно.`;
+        }
+      }
+    }
+
+    function renderActivePetsBox() {
+      const active = state.profile.pets?.active || [];
+      $('activePetsList').innerHTML = active.length
+        ? active.map((p, i) => `<div class="petrow"><span><b>Слот #${i + 1}:</b> ${escHtml(petShortLabel(p))}</span></div>`).join('')
+        : '<div class="petrow"><small>Активные питомцы не заданы.</small></div>';
+    }
+
+    function renderDroppedPetsBox() {
+      const list = state.droppedPets || [];
+      if (!list.length) {
+        $('droppedPetsList').innerHTML = '<div class="petrow"><small>Скамейка пуста. Добавь выпавших питомцев — список сохраняется автоматически.</small></div>';
+        return;
+      }
+      $('droppedPetsList').innerHTML = list.map((p, i) =>
+        `<div class="petrow"><span><b>Выпал #${i + 1}:</b> ${escHtml(petShortLabel(p))}</span><button type="button" class="secondary mini delpet" data-i="${i}">Удалить</button></div>`
+      ).join('');
+      $('droppedPetsList').querySelectorAll('.delpet').forEach(btn => {
+        btn.onclick = () => {
+          state.droppedPets.splice(Number(btn.dataset.i), 1);
+          persistState();
+          renderDroppedPetsBox();
+          syncFormToTarget();
+          hide();
+        };
+      });
+    }
+
+    function renderSkillsPoolBox() {
+      const equipped = state.profile.skills?.equipped || [];
+      const passives = state.profile.skills?.passives || {};
+      const skillMap = new Map();
+      for (const [id, lvl] of Object.entries(passives)) {
+        if (lvl > 0 && libs.skillLibrary?.[id]) skillMap.set(id, Number(lvl));
+      }
+      for (const sk of equipped) {
+        if (sk?.id && libs.skillLibrary?.[sk.id]) skillMap.set(sk.id, Number(sk.level) || skillMap.get(sk.id) || 1);
+      }
+      const eqSet = new Set(equipped.map(x => x.id));
+      const sortedIds = [...skillMap.keys()].sort((a, b) => (Number(eqSet.has(b)) - Number(eqSet.has(a))) || a.localeCompare(b));
+
+      $('activeSkillsSummary').textContent =
+        'Сейчас: ' + (equipped.map(s => `${SKILL_NAMES[s.id] || s.id} ур.${s.level}`).join(' · ') || 'нет') +
+        ' | Фея: ' + (state.profile.misc?.fairy?.name ? `${state.profile.misc.fairy.name} ур.${state.profile.misc.fairy.level || 1}` : 'нет');
+
+      $('skillsCheckList').innerHTML = sortedIds.map(id => {
+        const lvl = skillMap.get(id);
+        const mark = eqSet.has(id) ? ' <small>(надет)</small>' : '';
+        return `<div class="skillitem">
+          <label class="checkinline" style="margin:0"><input type="checkbox" class="sk-pick" data-id="${escHtml(id)}" checked> ${escHtml(SKILL_NAMES[id] || id)}${mark}</label>
+          <input type="number" class="sk-lvl" data-id="${escHtml(id)}" min="1" max="200" value="${lvl}" style="width:74px;margin:0;padding:4px 6px">
+        </div>`;
+      }).join('');
+
+      const otherSkills = Object.keys(libs.skillLibrary || {}).filter(id => !skillMap.has(id));
+      options('addExtraSkillSelect', [['', '+ Добавить другой навык из базы...'], ...otherSkills.map(id => [id, SKILL_NAMES[id] || id])]);
+      $('fairyTestLevel').value = String(state.profile.misc?.fairy?.level || 1);
+    }
+
+    function syncFormToTarget() {
+      const kind = $('kind').value;
+      $('itemFields').hidden = kind !== 'item';
+      $('mountFields').hidden = kind !== 'mount';
+      $('mountOpts').hidden = kind !== 'mount';
+      $('singleStatFields').hidden = kind === 'pets' || kind === 'skills';
+      $('petsPoolBox').hidden = kind !== 'pets';
+      $('skillsPoolBox').hidden = kind !== 'skills';
+      $('submit').hidden = kind === 'pets' || kind === 'skills';
+
+      if (kind === 'item') {
+        const slot = $('slot').value;
+        const item = state.profile.items[slot];
+        if (!item) { $('current').textContent = 'Слот пуст'; return; }
+        if ([...$('age').options].some(o => Number(o.value) === item.age)) $('age').value = String(item.age);
+        updateModels();
+        if (slot === 'Weapon' && [...$('model').options].some(o => Number(o.value) === item.idx)) $('model').value = String(item.idx);
+        const ageLabel = AGE_NAMES[item.age] || ('Эпоха ' + (item.age + 1));
+        let extra = '';
+        if (slot === 'Weapon') {
+          const m = weaponModelsForAge(item.age).find(([i]) => i === item.idx);
+          if (m) extra = ' · ' + m[1];
+        }
+        const st = calculateStats(state.profile, libs);
+        const maxLvl = Math.max(99, Math.round(st.maxItemLevels?.[slot] || 99));
+        $('level').max = String(maxLvl);
+        $('current').textContent = `Надето · ${ageLabel}${extra} · ур. ${item.level} (макс. ${maxLvl}) · ${formatItemSubs(item)}`;
+      } else if (kind === 'mount') {
+        const m = state.profile.mount?.active;
+        if (!m) {
+          $('current').textContent = 'Маунт не надет';
+          updateModels();
+          return;
+        }
+        if ([...$('mountRarity').options].some(o => o.value === m.rarity)) $('mountRarity').value = m.rarity;
+        updateModels();
+        if ([...$('mountModel').options].some(o => Number(o.value) === m.id)) $('mountModel').value = String(m.id);
+        const maxLvl = maxLevelInUpgrade(libs.mountUpgradeLibrary, $('mountRarity').value);
+        $('level').max = String(maxLvl);
+        $('current').textContent = `Надет маунт · ${RARITY_RU[m.rarity] || m.rarity} · ур. ${m.level} (макс. ${maxLvl}) · ${formatItemSubs(m)}`;
+      } else if (kind === 'pets') {
+        const active = state.profile.pets?.active || [];
+        const maxLvl = maxLevelInUpgrade(libs.petUpgradeLibrary, $('dropPetRarity').value);
+        $('dropPetLevel').max = String(maxLvl);
+        if (!$('dropPetLevel').value) $('dropPetLevel').value = '1';
+        renderActivePetsBox();
+        renderDroppedPetsBox();
+        const summary = active.length
+          ? active.map((p, i) => `#${i + 1}: ${RARITY_RU[p.rarity] || p.rarity} ур.${p.level}`).join(' · ')
+          : 'нет активных';
+        $('current').textContent = `Текущая тройка (${summary}) · на скамейке: ${(state.droppedPets || []).length}`;
+      } else if (kind === 'skills') {
+        renderSkillsPoolBox();
+        $('current').textContent = 'Отметь навыки и уровни, которые хочешь сравнить с текущей тройкой.';
+      }
+      $('undo').hidden = historyStack.length === 0;
+    }
+
+    function pairedStats(arr) {
+      const n = arr.length;
+      const mean = arr.reduce((a, b) => a + b, 0) / n;
+      const variance = arr.reduce((s, x) => s + (x - mean) ** 2, 0) / (n * (n - 1));
+      const se = Math.sqrt(variance);
+      const band = 2.1315 * se;
+      const eps = 1e-10;
+      return { mean, se, band, up: mean > band + eps, down: mean < -band - eps };
+    }
+
+    function sameOrBetterSubstats(oldList, newList) {
+      const mapOf = list => {
+        const m = new Map();
+        for (const s of (list || [])) m.set(s.statId, (m.get(s.statId) || 0) + s.value);
+        return m;
+      };
+      const a = mapOf(oldList), b = mapOf(newList);
+      let strictlyBetter = false;
+      for (const [k, v] of a) {
+        const nv = b.get(k) || 0;
+        if (nv + 1e-9 < v) return { ok: false, strictlyBetter: false };
+        if (nv > v + 1e-9) strictlyBetter = true;
+      }
+      for (const [k, v] of b) if (!a.has(k) && v > 1e-9) strictlyBetter = true;
+      return { ok: true, strictlyBetter };
+    }
+
+    async function runPairedBlocks(before, after, p, q, activeFights, nBlocks, blockSize, onStep) {
+      const tasks = Array.from({ length: nBlocks }, (_, block) => ({
+        cmd: 'block', block, blockSize, before, after, p, q, fights: activeFights
+      }));
+      return runWorkerTasks(
+        tasks,
+        t => {
+          const first = 1 + t.blockSize * t.block, last = first + t.blockSize - 1;
+          return t.fights.map(f => {
+            const a = runFightSync(t.before, t.p, f, first, last);
+            const b = runFightSync(t.after, t.q, f, first, last);
+            return { wa: a.wins, pa: a.wins + a.lostProgress, wb: b.wins, pb: b.wins + b.lostProgress };
+          });
+        },
+        (done, total, threads) => { if (onStep) onStep(done, threads); }
+      );
+    }
+
+    function summarizeMetrics(fightMetrics, nBlocks, totalRuns) {
+      const c1 = fightMetrics[0], c2 = fightMetrics[1];
+      const c1Max = c1.winsA === totalRuns && c1.winsB === totalRuns;
+      const c2Max = c2.winsA === totalRuns && c2.winsB === totalRuns;
+      const campMaxed = c1Max && c2Max;
+      const primaryFight = c1Max ? c2 : c1;
+      const w1 = c1Max ? 0 : (c2Max ? 1 : 0.65);
+      const w2 = c1Max ? 1 : (c2Max ? 0 : 0.35);
+      const campBlocks = Array.from({ length: nBlocks }, (_, b) =>
+        w1 * (c1.useProg ? c1.progDiffs[b] : c1.winDiffs[b]) +
+        w2 * (c2.useProg ? c2.progDiffs[b] : c2.winDiffs[b])
+      );
+      const camp = pairedStats(campBlocks);
+      const dItems = fightMetrics.filter(m => m.role === 'dungeon');
+      const dActive = dItems.filter(m => !(m.winsA === totalRuns && m.winsB === totalRuns));
+      const dPool = dActive.length ? dActive : dItems;
+      const dBlocks = Array.from({ length: nBlocks }, (_, b) =>
+        dPool.reduce((s, m) => s + (m.useProg ? m.progDiffs[b] : m.winDiffs[b]), 0) / (dPool.length || 1)
+      );
+      const dungeons = pairedStats(dBlocks);
+      return { c1, c2, campMaxed, primaryFight, camp, dungeons };
+    }
+
+    async function evaluatePair(p, q, target, onStep) {
+      const before = calculateStats(p, libs);
+      const after = calculateStats(q, libs);
+      const nBlocks = 16, blockSize = 32, totalRuns = nBlocks * blockSize;
+      const activeFights = state.fights.filter(f => f.type !== 'potion' || !!libs.potionDungeonBattleLibrary);
+      const blockResults = await runPairedBlocks(before, after, p, q, activeFights, nBlocks, blockSize, onStep);
+
+      const perFight = activeFights.map(f => ({
+        ...f, label: fightLabel(f), winsA: 0, winsB: 0, progSumA: 0, progSumB: 0, winDiffs: [], progDiffs: []
+      }));
+      for (let b = 0; b < nBlocks; b++) {
+        for (let j = 0; j < perFight.length; j++) {
+          const cell = blockResults[b][j], rec = perFight[j];
+          rec.winsA += cell.wa; rec.winsB += cell.wb;
+          rec.progSumA += cell.pa; rec.progSumB += cell.pb;
+          rec.winDiffs.push((cell.wb - cell.wa) / blockSize);
+          rec.progDiffs.push((cell.pb - cell.pa) / blockSize);
+        }
+      }
+      const fightMetrics = perFight.map(rec => {
+        const winSt = pairedStats(rec.winDiffs);
+        const progSt = pairedStats(rec.progDiffs);
+        const maxWins = Math.max(rec.winsA, rec.winsB);
+        const useProg = (rec.winsA === 0 && rec.winsB === 0) || (maxWins <= 5 && !winSt.up && !winSt.down);
+        const active = useProg ? progSt : winSt;
+        const deltaPp = 100 * active.mean;
+        return {
+          ...rec, winSt, progSt, useProg, active,
+          better: active.up, worse: active.down,
+          winRateA: (100 * rec.winsA) / totalRuns,
+          winRateB: (100 * rec.winsB) / totalRuns,
+          progA: (100 * rec.progSumA) / totalRuns,
+          progB: (100 * rec.progSumB) / totalRuns,
+          deltaText: (deltaPp >= 0 ? '+' : '') + fmt(deltaPp, 1) + (useProg ? ' п. п. HP врагов' : ' п. п. побед')
+        };
+      });
+
+      const { c1, c2, campMaxed, primaryFight, camp, dungeons } = summarizeMetrics(fightMetrics, nBlocks, totalRuns);
+      fightMetrics.forEach(m => {
+        if (m === primaryFight) m.roleTag = 'главный';
+        else if (m.role === 'campaign' || m.role === 'primary') m.roleTag = 'след.';
+        else m.roleTag = 'данж';
+      });
+
+      let direct = false;
+      let styleWarning = '';
+      if (target.kind === 'item') {
+        const slot = target.slot;
+        const x = p.items[slot], y = q.items[slot];
+        const sameWeaponProfile = slot !== 'Weapon' || (
+          before.isRangedWeapon === after.isRangedWeapon &&
+          before.combatIsRanged === after.combatIsRanged &&
+          before.hasProjectile === after.hasProjectile &&
+          Math.abs((before.weaponAttackRange || 0) - (after.weaponAttackRange || 0)) < 1e-6 &&
+          Math.abs((before.weaponWindupTime || 0) - (after.weaponWindupTime || 0)) < 1e-6 &&
+          Math.abs((before.weaponAttackDuration || 0) - (after.weaponAttackDuration || 0)) < 1e-6
+        );
+        if (slot === 'Weapon' && before.isRangedWeapon !== after.isRangedWeapon) {
+          const wastedStat = after.isRangedWeapon ? 'MeleeDamageMulti' : 'RangedDamageMulti';
+          const wastedVal = (after.isRangedWeapon ? after.meleeDamageMultiplier : after.rangedDamageMultiplier) * 100;
+          if (wastedVal > 0.1) {
+            styleWarning = ` Смена стиля (${before.isRangedWeapon ? 'Дальнее → Ближнее' : 'Ближнее → Дальнее'}): на комплекте простаивает +${fmt(wastedVal, 1)}% «${STAT_NAMES[wastedStat]}».`;
+          }
+        }
+        const subCheck = sameOrBetterSubstats(x?.secondaryStats, y?.secondaryStats);
+        const baseNotWorse = after.itemDamage + 1e-6 >= before.itemDamage && after.itemHealth + 1e-6 >= before.itemHealth;
+        const baseBetter = after.itemDamage > before.itemDamage + 1e-6 || after.itemHealth > before.itemHealth + 1e-6;
+        direct = sameWeaponProfile && subCheck.ok && baseNotWorse && (subCheck.strictlyBetter || baseBetter);
+      } else if (target.kind === 'mount') {
+        const x = p.mount?.active, y = q.mount?.active;
+        if (!x) direct = true;
+        else {
+          const subCheck = sameOrBetterSubstats(x.secondaryStats, y.secondaryStats);
+          const flatNotWorse = after.mountDamage + 1e-6 >= before.mountDamage && after.mountHealth + 1e-6 >= before.mountHealth;
+          const flatBetter = after.mountDamage > before.mountDamage + 1e-6 || after.mountHealth > before.mountHealth + 1e-6;
+          direct = subCheck.ok && flatNotWorse && (subCheck.strictlyBetter || flatBetter);
+        }
+      }
+
+      const breakthrough = primaryFight.winsA === 0 && primaryFight.winsB >= 2;
+      const lostBreakthrough = primaryFight.winsA >= 2 && primaryFight.winsB === 0;
+      const primaryWorse = primaryFight.worse || lostBreakthrough;
+      const primaryCleanWin = primaryFight.better && !(primaryFight === c1 && c2.worse);
+      const campDeltaStr = (camp.mean >= 0 ? '+' : '') + fmt(100 * camp.mean, 1) + ' п. п.';
+      const dungDeltaStr = (dungeons.mean >= 0 ? '+' : '') + fmt(100 * dungeons.mean, 1) + ' п. п.';
+
+      let status, title, reason;
+      if (campMaxed) {
+        if (direct) {
+          status = 'keep'; title = 'Надеть';
+          reason = 'Оба этапа кампании уже проходятся на 100%, но новый вариант строго сильнее текущего.';
+        } else {
+          status = 'warn'; title = 'Обнови этапы кампании (100%)';
+          reason = 'Обе сборки уже выигрывают 100% на обоих этапах кампании — симуляция не видит разницы. Нажми «Найти новые этапы» ниже и проверь снова.';
+        }
+      } else if (primaryWorse) {
+        const why = lostBreakthrough ? `теряется проход (${primaryFight.winsA}/512 → 0/512)` : primaryFight.deltaText;
+        status = 'sell'; title = 'Продать';
+        reason = `На этапе «${primaryFight.label}» новый вариант слабее (${why}).` +
+          (dungeons.up ? ' Прирост в данжах не перекрывает просадку кампании.' : '');
+      } else if (camp.up || primaryCleanWin) {
+        status = 'keep'; title = 'Надеть';
+        reason = breakthrough
+          ? `Кампания уверенно усиливается (${campDeltaStr}), плюс пробит 0% на «${primaryFight.label}» (${primaryFight.winsB}/512 побед).`
+          : `Уверенный рост в кампании (${campDeltaStr}).`;
+      } else if (camp.down) {
+        status = 'sell'; title = 'Продать';
+        reason = `В сумме по этапам кампании текущий вариант сильнее (${campDeltaStr}).` +
+          (dungeons.up ? ' Прирост в данжах не перекрывает просадку кампании.' : '');
+      } else if (breakthrough) {
+        status = 'keep'; title = 'Надеть';
+        reason = `На этапе «${primaryFight.label}» пробит 0% (${primaryFight.winsB}/512 побед) без просадки по урону.`;
+      } else if (dungeons.up) {
+        status = 'keep'; title = 'Надеть';
+        reason = `В кампании разницы нет, но подземелья уверенно выросли (${dungDeltaStr}).`;
+      } else if (dungeons.down) {
+        status = 'sell'; title = 'Продать';
+        reason = `В кампании прироста нет, а подземелья просели (${dungDeltaStr}).`;
+      } else if (direct) {
+        status = 'keep'; title = 'Надеть';
+        reason = 'Бои в пределах погрешности, но новый вариант напрямую улучшает текущий без потерь.';
+      } else {
+        status = 'sell'; title = 'Продать';
+        reason = 'Уверенного прироста ни в кампании, ни в подземельях нет. Оставь текущий вариант.';
+      }
+
+      return { status, title, reason: reason + styleWarning, fightMetrics, camp, dungeons, before, after };
+    }
+
+    function combinationsOfK(items, maxK) {
+      const k = Math.min(maxK, items.length);
+      const out = [], cur = [];
+      const walk = start => {
+        if (cur.length === k) { out.push([...cur]); return; }
+        for (let i = start; i < items.length; i++) {
+          cur.push(items[i]);
+          walk(i + 1);
+          cur.pop();
+        }
+      };
+      walk(0);
+      return out;
+    }
+
+    function buildProfileWithPets(baseP, petsList) {
+      const q = structuredClone(baseP);
+      q.pets = q.pets || { active: [], collection: {}, savedBuilds: [] };
+      q.pets.active = petsList.map(p => structuredClone(p));
+      return q;
+    }
+
+    async function runComboOptimizer({ combos, baseForTest, activeFights, curKey, onLabel, buildHeaderHtml, applyBtnText, lvlNote, historyKind }) {
+      const panel = $('panel');
+      panel.hidden = false;
+      panel.dataset.status = 'info';
+      $('table').textContent = '';
+      $('diff').textContent = '';
+      $('statsbox').textContent = '';
+      $('apply').hidden = true;
+      $('inlineAutoStages').hidden = true;
+      candidateProfile = null;
+
+      const controls = [...$('form').elements, $('reset'), $('undo'), $('autoStagesBtn'), $('addDropPetBtn'), $('runPetsOptBtn'), $('runSkillsOptBtn')];
+      controls.forEach(x => { if (x) x.disabled = true; });
+      const t0 = performance.now();
+
+      try {
+        const fastTasks = combos.map(c => ({ cmd: 'fastCombo', profile: c.qSim, fights: activeFights, probe: 24 }));
+        const fastRes = await runWorkerTasks(
+          fastTasks,
+          t => {
+            const st = calculateStats(t.profile, libs);
+            const r1 = runFightSync(st, t.profile, t.fights[0], 1, t.probe);
+            const r2 = runFightSync(st, t.profile, t.fights[1], 1, t.probe);
+            return { score: (((r1.wins + r1.lostProgress) / t.probe) * 0.65 + ((r2.wins + r2.lostProgress) / t.probe) * 0.35) * 1000, dps: st.realTotalDps || 0, hp: st.totalHealth || 0 };
+          },
+          (done, total, th) => { $('verdict').textContent = `Быстрый отбор · ${done}/${total}` + (th > 1 ? ` (${th} п.)` : ''); }
+        );
+
+        const ranked = combos.map((c, i) => ({ ...c, ...fastRes[i] })).sort((a, b) => b.score - a.score || b.dps - a.dps);
+        const contenders = ranked.filter(c => c.key !== curKey).slice(0, 5);
+        if (!contenders.length) {
+          panel.dataset.status = 'sell';
+          $('verdict').textContent = 'Оставить текущий вариант';
+          $('reason').textContent = 'Нет новых уникальных комбинаций для сравнения с текущим составом.';
+          return;
+        }
+
+        const nBlocks = 16, blockSize = 32, totalRuns = nBlocks * blockSize;
+        const before = calculateStats(baseForTest, libs);
+        const evaluated = [];
+
+        for (let cIdx = 0; cIdx < contenders.length; cIdx++) {
+          const cont = contenders[cIdx];
+          const after = calculateStats(cont.qSim, libs);
+          const blockResults = await runPairedBlocks(before, after, baseForTest, cont.qSim, activeFights, nBlocks, blockSize, (step, th) => {
+            $('verdict').textContent = `Точный тест ${cIdx + 1}/${contenders.length} · ${step}/16` + (th > 1 ? ` (${th} п.)` : '');
+          });
+          const perFight = activeFights.map(f => ({
+            ...f, label: fightLabel(f), winsA: 0, winsB: 0, progSumA: 0, progSumB: 0, winDiffs: [], progDiffs: []
+          }));
+          for (let b = 0; b < nBlocks; b++) {
+            for (let j = 0; j < perFight.length; j++) {
+              const cell = blockResults[b][j], rec = perFight[j];
+              rec.winsA += cell.wa; rec.winsB += cell.wb;
+              rec.progSumA += cell.pa; rec.progSumB += cell.pb;
+              rec.winDiffs.push((cell.wb - cell.wa) / blockSize);
+              rec.progDiffs.push((cell.pb - cell.pa) / blockSize);
+            }
+          }
+          const fightMetrics = perFight.map(rec => {
+            const winSt = pairedStats(rec.winDiffs);
+            const progSt = pairedStats(rec.progDiffs);
+            const maxWins = Math.max(rec.winsA, rec.winsB);
+            const useProg = (rec.winsA === 0 && rec.winsB === 0) || (maxWins <= 5 && !winSt.up && !winSt.down);
+            const st = useProg ? progSt : winSt;
+            return {
+              ...rec, useProg, better: st.up, worse: st.down,
+              winRateA: (100 * rec.winsA) / totalRuns, winRateB: (100 * rec.winsB) / totalRuns,
+              progA: (100 * rec.progSumA) / totalRuns, progB: (100 * rec.progSumB) / totalRuns,
+              deltaPp: 100 * st.mean
+            };
+          });
+          const { c1, c2, campMaxed, primaryFight, camp, dungeons } = summarizeMetrics(fightMetrics, nBlocks, totalRuns);
+          const breakthrough = primaryFight.winsA === 0 && primaryFight.winsB >= 2;
+          const lostBreakthrough = primaryFight.winsA >= 2 && primaryFight.winsB === 0;
+          const primaryWorse = primaryFight.worse || lostBreakthrough;
+          const primaryCleanWin = primaryFight.better && !(primaryFight === c1 && c2.worse);
+          const beatsCurrent = !campMaxed && !primaryWorse && (camp.up || primaryCleanWin || breakthrough || (!camp.down && dungeons.up));
+          evaluated.push({ ...cont, after, fightMetrics, camp, dungeons, beatsCurrent, campMaxed, primaryWorse });
+        }
+
+        evaluated.sort((a, b) =>
+          (Number(b.beatsCurrent) - Number(a.beatsCurrent)) ||
+          (Number(a.primaryWorse) - Number(b.primaryWorse)) ||
+          (b.camp.mean - a.camp.mean) ||
+          (b.dungeons.mean - a.dungeons.mean) ||
+          (b.after.realTotalDps - a.after.realTotalDps)
+        );
+
+        const best = evaluated[0];
+        const sec = ((performance.now() - t0) / 1000).toFixed(2);
+        const campStr = (best.camp.mean >= 0 ? '+' : '') + fmt(100 * best.camp.mean, 1) + ' п. п.';
+
+        if (!best.beatsCurrent) {
+          panel.dataset.status = best.campMaxed ? 'warn' : 'sell';
+          $('verdict').textContent = best.campMaxed ? 'Обнови этапы кампании (100%)' : 'Оставить текущий состав';
+          $('reason').textContent = (best.campMaxed
+            ? 'Оба этапа кампании уже проходятся на 100%. Нажми «Найти новые этапы» ниже и проверь снова.'
+            : 'Ни одна новая комбинация не даёт уверенного прироста в кампании.') + lvlNote;
+          $('inlineAutoStages').hidden = !best.campMaxed;
+        } else {
+          panel.dataset.status = 'keep';
+          $('verdict').textContent = 'Найдена связка сильнее';
+          $('reason').textContent = onLabel(best, campStr) + lvlNote;
+          candidateProfile = best.qApply;
+          candidateSummary = `${historyKind}: ${campStr}`;
+          $('apply').textContent = applyBtnText;
+          $('apply').hidden = false;
+        }
+
+        const rowsHtml = best.fightMetrics.map(m => {
+          const cell = (wr, pr, isZero) => isZero
+            ? `0%<br><small>HP врагов ${fmt(pr, 1)}%</small>`
+            : (wr < 100 ? `${fmt(wr, 1)}%<br><small>HP ${fmt(pr, 1)}%</small>` : '100%');
+          const dText = (m.deltaPp >= 0 ? '+' : '') + fmt(m.deltaPp, 1) + (m.useProg ? ' п. п. HP' : ' п. п.');
+          const cls = m.better ? 'pos' : m.worse ? 'neg' : 'neu';
+          return `<tr><td>${m.label}</td><td>${cell(m.winRateA, m.progA, m.winsA === 0)}</td><td>${cell(m.winRateB, m.progB, m.winsB === 0)}</td><td class="${cls}">${dText}</td></tr>`;
+        }).join('');
+
+        $('table').innerHTML = buildHeaderHtml(best) + '<tr><th>Бой</th><th>Сейчас</th><th>Лучшая связка</th><th>Сдвиг</th></tr>' + rowsHtml;
+        $('diff').textContent = `Проверено связок: ${combos.length} (полный тест топ-${contenders.length}) · Кампания: ${campStr} · ${sec} с`;
+        $('statsbox').innerHTML =
+          `<span>Урон: <b>${fmtInt(before.totalDamage)} → ${fmtInt(best.after.totalDamage)}</b>${fmtDeltaPct(before.totalDamage, best.after.totalDamage)}</span>` +
+          `<span>DPS: <b>${fmtInt(before.realTotalDps)} → ${fmtInt(best.after.realTotalDps)}</b>${fmtDeltaPct(before.realTotalDps, best.after.realTotalDps)}</span>` +
+          `<span>HP: <b>${fmtInt(before.totalHealth)} → ${fmtInt(best.after.totalHealth)}</b>${fmtDeltaPct(before.totalHealth, best.after.totalHealth)}</span>` +
+          `<span>Отхил/с: <b>${fmtInt(before.realTotalHps)} → ${fmtInt(best.after.realTotalHps)}</b>${fmtDeltaPct(before.realTotalHps, best.after.realTotalHps)}</span>`;
+
+        pushHistoryEntry({
+          target: historyKind,
+          verdict: best.beatsCurrent ? 'Надеть' : 'Оставить',
+          delta: `Кампания ${campStr}, DPS${fmtDeltaPct(before.realTotalDps, best.after.realTotalDps)}`
+        });
+      } catch (err) {
+        panel.dataset.status = 'sell';
+        $('verdict').textContent = 'Расчёт прерван';
+        $('reason').textContent = String(err);
+      } finally {
+        controls.forEach(x => { if (x) x.disabled = false; });
+        syncFormToTarget();
+      }
+    }
+
+    async function optimizePets() {
+      const includeActive = $('petsIncludeActive').checked;
+      const equalizeLevel = $('petsEqualizeLevel').checked;
+      const active = (state.profile.pets?.active || []).map((pet, idx) => ({ tag: `Текущий #${idx + 1}`, isCurrent: true, pet }));
+      const drops = (state.droppedPets || []).map((pet, idx) => ({ tag: `Выпал #${idx + 1}`, isCurrent: false, pet }));
+      const pool = includeActive ? [...active, ...drops] : drops;
+      if (!pool.length) { alert('Добавь хотя бы одного выпавшего питомца.'); return; }
+
+      const eqTargetLvl = equalizeLevel
+        ? Math.max(1, ...active.map(x => Number(x.pet.level) || 1), ...drops.map(x => Number(x.pet.level) || 1))
+        : 0;
+      const petSig = p => `${p.rarity}|${Number(p.id) || 0}|${eqTargetLvl ? Math.max(Number(p.level) || 1, eqTargetLvl) : (Number(p.level) || 1)}|${JSON.stringify(p.secondaryStats || [])}`;
+      const comboSig = arr => arr.map(x => petSig(x.pet)).sort().join('||');
+      const curKey = comboSig(active);
+
+      const seen = new Set();
+      const combos = [];
+      for (const c of combinationsOfK(pool, 3)) {
+        const key = comboSig(c);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const realPets = c.map(x => structuredClone(x.pet));
+        const simPets = eqTargetLvl ? realPets.map(p => ({ ...p, level: Math.max(Number(p.level) || 1, eqTargetLvl) })) : realPets;
+        const qSim = buildProfileWithPets(state.profile, simPets);
+        const qReal = buildProfileWithPets(state.profile, realPets);
+        combos.push({ combo: c, key, qSim, qApply: eqTargetLvl ? qSim : qReal });
+      }
+
+      const baseForTest = eqTargetLvl
+        ? buildProfileWithPets(state.profile, active.map(x => ({ ...x.pet, level: Math.max(Number(x.pet.level) || 1, eqTargetLvl) })))
+        : state.profile;
+      const activeFights = state.fights.filter(f => f.type !== 'potion' || !!libs.potionDungeonBattleLibrary);
+
+      await runComboOptimizer({
+        combos, baseForTest, activeFights, curKey,
+        historyKind: 'Подбор петов',
+        lvlNote: eqTargetLvl ? ` Оценка на равном ур. ${eqTargetLvl} (с учётом переноса уровня при слиянии).` : ' Оценка по текущим уровням.',
+        applyBtnText: eqTargetLvl ? `Я поставил эту тройку (с переносом ур. ${eqTargetLvl})` : 'Я поставил эту тройку в игре',
+        onLabel: (best, campStr) => {
+          const taken = best.combo.filter(x => !x.isCurrent).map(x => x.tag);
+          const kept = new Set(best.combo.filter(x => x.isCurrent).map(x => x.tag));
+          const removed = active.filter(x => !kept.has(x.tag)).map(x => x.tag);
+          return `Лучшая тройка даёт ${campStr} в кампании. ` +
+            (taken.length ? `Берём: ${taken.join(', ')}. ` : '') +
+            (removed.length ? `Убираем (можно слить): ${removed.join(', ')}.` : '');
+        },
+        buildHeaderHtml: best => {
+          const list = best.combo.map((x, idx) => {
+            const p = eqTargetLvl ? { ...x.pet, level: Math.max(Number(x.pet.level) || 1, eqTargetLvl) } : x.pet;
+            return `<li><b>Слот #${idx + 1}</b> [${escHtml(x.tag)}]: ${escHtml(petShortLabel(p))}</li>`;
+          }).join('');
+          return `<tr><td colspan="4" style="text-align:left;background:#f7f8f5"><b>Состав лучшей тройки:</b><ul style="margin:4px 0 0 18px;padding:0">${list}</ul></td></tr>`;
+        }
+      });
+    }
+
+    async function optimizeSkillsAndFairy() {
+      const picked = [];
+      $('skillsCheckList').querySelectorAll('.sk-pick:checked').forEach(cb => {
+        const id = cb.dataset.id;
+        const lvlEl = $('skillsCheckList').querySelector(`.sk-lvl[data-id="${CSS.escape(id)}"]`);
+        const level = Math.max(1, Number(lvlEl?.value) || 1);
+        picked.push({ id, rarity: libs.skillLibrary?.[id]?.Rarity || 'Common', level, evolution: 0, ascensionLevel: 0 });
+      });
+      if (!picked.length) { alert('Отметь хотя бы один навык.'); return; }
+
+      const testFairies = $('fairyTestMode').value === 'all';
+      const fairyLvl = Math.max(1, Math.min(20, Number($('fairyTestLevel').value) || 1));
+      const curFairy = state.profile.misc?.fairy?.name || null;
+      const fairyOptions = testFairies ? [null, 'Lora', 'Mira', 'Tira'] : [curFairy];
+
+      const skillTrios = combinationsOfK(picked, 3);
+      const comboKeyOf = (eq, fName) => eq.map(s => `${s.id}:${s.level}`).sort().join('|') + '||' + (fName || 'none') + ':' + (fName ? fairyLvl : 0);
+      const curKey = comboKeyOf(state.profile.skills?.equipped || [], curFairy);
+
+      const combos = [];
+      for (const trio of skillTrios) {
+        for (const fName of fairyOptions) {
+          const q = structuredClone(state.profile);
+          q.skills = q.skills || { equipped: [], collection: {}, passives: {} };
+          q.skills.equipped = trio.map(s => ({ ...s }));
+          q.skills.passives = { ...(q.skills.passives || {}) };
+          for (const s of trio) q.skills.passives[s.id] = Math.max(q.skills.passives[s.id] || 0, s.level);
+          q.misc = q.misc || {};
+          q.misc.fairy = { name: fName, level: fName ? fairyLvl : (state.profile.misc?.fairy?.level || 1) };
+          combos.push({ trio, fairy: fName, fairyLvl, key: comboKeyOf(trio, fName), qSim: q, qApply: q });
+        }
+      }
+
+      const activeFights = state.fights.filter(f => f.type !== 'potion' || !!libs.potionDungeonBattleLibrary);
+      await runComboOptimizer({
+        combos, baseForTest: state.profile, activeFights, curKey,
+        historyKind: 'Навыки и фея',
+        lvlNote: '',
+        applyBtnText: 'Я поставил эти навыки и фею в игре',
+        onLabel: (best, campStr) =>
+          `Лучшая связка даёт ${campStr} в кампании: ` +
+          best.trio.map(s => `${SKILL_NAMES[s.id] || s.id} (ур.${s.level})`).join(' + ') +
+          (best.fairy ? ` · Фея: ${best.fairy} ур.${best.fairyLvl}.` : ' · Без феи.'),
+        buildHeaderHtml: best => {
+          const list = best.trio.map((s, i) => `<li><b>Слот #${i + 1}:</b> ${escHtml(SKILL_NAMES[s.id] || s.id)} · ур. ${s.level}</li>`).join('');
+          const fText = best.fairy ? `${best.fairy} ур. ${best.fairyLvl} (${FAIRY_INFO[best.fairy] || ''})` : 'Без феи';
+          return `<tr><td colspan="4" style="text-align:left;background:#f7f8f5"><b>Лучшая связка:</b><ul style="margin:4px 0 0 18px;padding:0">${list}<li><b>Фея:</b> ${escHtml(fText)}</li></ul></td></tr>`;
+        }
+      });
+    }
+
+    function renderAnalyticsStatic() {
+      const st = calculateStats(state.profile, libs, { attribution: true });
+      const mult = st.attackSpeedMultiplier || 1;
+      const dur = st.weaponAttackDuration || 1.5;
+      const curTicks = attackCycleTicks(mult, dur);
+      const curSec = attackIntervalSeconds(mult, dur);
+
+      let lo = 1, hi = mult;
+      for (let i = 0; i < 40; i++) {
+        const mid = (lo + hi) / 2;
+        if (attackCycleTicks(mid, dur) <= curTicks) hi = mid;
+        else lo = mid;
+      }
+      const surplusPct = Math.max(0, (mult - hi) * 100);
+
+      let nextSpeedHtml = 'достигнут максимум частоты ударов';
+      if (attackCycleTicks(mult + 10, dur) < curTicks) {
+        let a = mult, b = mult + 10;
+        for (let i = 0; i < 45; i++) {
+          const mid = (a + b) / 2;
+          if (attackCycleTicks(mid, dur) < curTicks) b = mid;
+          else a = mid;
+        }
+        const needPct = (b - mult) * 100;
+        nextSpeedHtml = `нужно ещё <b>+${fmt(needPct, 2)}%</b> скорости атаки (будет ${curTicks - 1} тиков = ${fmt((curTicks - 1) * 0.1, 1)} с)`;
+      }
+
+      const eqSkills = state.profile.skills?.equipped || [];
+      const curCdr = st.skillCooldownReduction || 0;
+      const skillBpRows = eqSkills.map(sk => {
+        const cfg = libs.skillLibrary?.[sk.id];
+        if (!cfg) return '';
+        const bps = cooldownBreakpoints(cfg.Cooldown || 0, cfg.ActiveDuration || 0, curCdr, 1);
+        const curCdTicks = bps[0]?.cooldownTicks || skillPhaseTicks((cfg.Cooldown || 0) * (1 - curCdr));
+        let nextTxt = 'максимум';
+        if (bps[1] && curCdr < 0.999) {
+          const addedItemCdr = ((bps[1].reduction - curCdr) / (1 - curCdr)) * 100;
+          nextTxt = `ещё <b>+${fmt(addedItemCdr, 2)}%</b> КД (−0,1 с)`;
+        }
+        return `<li><b>${escHtml(SKILL_NAMES[sk.id] || sk.id)}:</b> откат ${fmt(curCdTicks * 0.1, 1)} с (${curCdTicks} тиков) → до след. ступеньки ${nextTxt}</li>`;
+      }).join('');
+
+      $('breakpointsBox').innerHTML =
+        `<p><b>Скорость атаки:</b> сейчас <b>×${fmt(mult, 3)}</b> → 1 удар за <b>${fmt(curSec, 1)} с</b> (${curTicks} тиков). Запас сверх текущей ступеньки: <b>+${fmt(surplusPct, 2)}%</b>. До следующей ступеньки: ${nextSpeedHtml}.</p>` +
+        `<p><b>Перезарядка навыков (сейчас ${fmt(curCdr * 100, 1)}%):</b></p><ul style="margin:4px 0 0 18px;padding:0">${skillBpRows || '<li>Навыки не надеты</li>'}</ul>`;
+
+      const attr = st.attribution?.byStat || {};
+      const renderBucket = (key, title, totalVal) => {
+        const rows = (attr[key] || []).map(c => {
+          const valStr = c.op === 'mul' ? `×${fmt(c.value, 3)}` : `+${fmtInt(c.value)}`;
+          return `<tr><td>${escHtml(c.label)}${c.detail ? ' <small>(' + escHtml(c.detail) + ')</small>' : ''}</td><td>${valStr}</td></tr>`;
+        }).join('');
+        return `<div class="attrblock"><b>${title}: ${fmtInt(totalVal)}</b><table>${rows}</table></div>`;
+      };
+      $('attributionBox').innerHTML =
+        renderBucket(TOTAL_DAMAGE_KEY, 'Урон', st.totalDamage) +
+        renderBucket(TOTAL_HEALTH_KEY, 'Здоровье', st.totalHealth) +
+        renderBucket(TOTAL_POWER_KEY, 'Сила', st.power);
+    }
+
+    async function runSubstatRanking() {
+      const btn = $('runSubstatRankBtn');
+      const out = $('substatRankOut');
+      btn.disabled = true;
+      out.innerHTML = '<small>Считаю вклад каждого сабстата на кампании...</small>';
+      try {
+        const stBefore = calculateStats(state.profile, libs);
+        const fights = [state.fights[0], state.fights[1]];
+        const runs = 128;
+        const base1 = runFightSync(stBefore, state.profile, fights[0], 1, runs);
+        const base2 = runFightSync(stBefore, state.profile, fights[1], 1, runs);
+        const useP1 = base1.wins === 0, useP2 = base2.wins === 0;
+        const baseScore1 = (useP1 ? base1.wins + base1.lostProgress : base1.wins) / runs;
+        const baseScore2 = (useP2 ? base2.wins + base2.lostProgress : base2.wins) / runs;
+
+        const testKeys = [
+          'MeleeDamageMulti', 'DamageMulti', 'AttackSpeed', 'DoubleDamageChance',
+          'LifeSteal', 'CriticalChance', 'CriticalMulti', 'HealthMulti',
+          'HealthRegen', 'BlockChance', 'SkillDamageMulti', 'SkillCooldownMulti',
+          'NthAttackDamageMulti', 'ReflectChance', 'RangedDamageMulti'
+        ].filter(k => libs.secondaryStatLibrary?.[k]);
+
+        const tasks = testKeys.map(k => {
+          const upper = (libs.secondaryStatLibrary[k].UpperRange || 0.2) * 100;
+          const rollPct = Math.round(upper * 5) / 10; // 50% от макс. ролла
+          const q = structuredClone(state.profile);
+          const w = q.items.Weapon;
+          w.secondaryStats = [...(w.secondaryStats || []), { statId: k, value: rollPct }];
+          return { cmd: 'substatEval', key: k, rollPct, profile: q, fights, runs };
+        });
+
+        const resList = await runWorkerTasks(
+          tasks,
+          t => {
+            const after = calculateStats(t.profile, libs);
+            const b1 = runFightSync(after, t.profile, t.fights[0], 1, t.runs);
+            const b2 = runFightSync(after, t.profile, t.fights[1], 1, t.runs);
+            return { w1: b1.wins, p1: b1.wins + b1.lostProgress, w2: b2.wins, p2: b2.wins + b2.lostProgress, dps: after.realTotalDps || 0, hp: after.totalHealth || 0 };
+          },
+          (done, total, th) => { out.innerHTML = `<small>Проверено сабстатов: ${done}/${total}${th > 1 ? ` (${th} п.)` : ''}...</small>`; }
+        );
+
+        const ranked = tasks.map((t, i) => {
+          const r = resList[i];
+          const sc1 = ((useP1 && r.w1 === 0) ? r.p1 : r.w1) / runs;
+          const sc2 = ((useP2 && r.w2 === 0) ? r.p2 : r.w2) / runs;
+          const gain = ((sc1 - baseScore1) * 0.65 + (sc2 - baseScore2) * 0.35) * 100;
+          const dpsGain = stBefore.realTotalDps ? ((r.dps - stBefore.realTotalDps) / stBefore.realTotalDps) * 100 : 0;
+          return { key: t.key, rollPct: t.rollPct, gain, dpsGain };
+        }).sort((a, b) => b.gain - a.gain || b.dpsGain - a.dpsGain);
+
+        out.innerHTML =
+          '<table><tr><th>Сабстат (тест. прибавка)</th><th>Прирост кампании</th><th>Сдвиг DPS</th></tr>' +
+          ranked.map(x => {
+            const cls = x.gain > 0.5 ? 'pos' : x.gain < -0.5 ? 'neg' : 'neu';
+            return `<tr><td>${escHtml(STAT_NAMES[x.key] || x.key)} <small>(+${fmt(x.rollPct, 1)}%)</small></td>` +
+              `<td class="${cls}">${x.gain >= 0 ? '+' : ''}${fmt(x.gain, 1)} п. п.</td>` +
+              `<td>${x.dpsGain >= 0 ? '+' : ''}${fmt(x.dpsGain, 1)}%</td></tr>`;
+          }).join('') + '</table>';
+      } catch (err) {
+        out.innerHTML = `<span class="neg">Ошибка: ${escHtml(err.message)}</span>`;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function renderHistory() {
+      const log = state.historyLog || [];
+      $('historyBox').innerHTML = log.length
+        ? log.map(h => `<div class="petrow"><span><small>${escHtml(h.time)}</small> · <b>${escHtml(h.target)}</b> → ${escHtml(h.verdict)}</span><small>${escHtml(h.delta || '')}</small></div>`).join('')
+        : '<small>Проверок в этой сессии ещё не было.</small>';
+    }
+
+    function validateFightRow(f) {
+      if (!Number.isInteger(f.tier) || !Number.isInteger(f.stage) || f.tier < 1 || f.stage < 1 || f.stage > 10) return false;
+      if (f.type === 'main') {
+        const a = f.tier - 1, b = f.stage - 1;
+        return !!(libs.mainBattleLookup?.[`${a}-${b}`] || libs.mainBattleLibrary?.[`{'AgeIdx': ${a}, 'BattleIdx': ${b}}`]);
+      }
+      const lvl = (f.tier - 1) * 10 + (f.stage - 1);
+      const map = {
+        hammer: libs.hammerThiefDungeonBattleLibrary,
+        skill: libs.skillDungeonBattleLibrary,
+        egg: libs.eggDungeonBattleLibrary,
+        potion: libs.potionDungeonBattleLibrary
+      };
+      return !!map[f.type]?.[String(lvl)];
+    }
+
+    function parseStage(str) {
+      const m = String(str || '').trim().match(/^(\d+)\s*[-‑–:]\s*(\d+)$/);
+      return m ? { tier: Number(m[1]), stage: Number(m[2]) } : null;
+    }
+
+    function renderFightsSettings() {
+      $('f_c1').value = `${state.fights[0].tier}-${state.fights[0].stage}`;
+      $('f_c1_diff').value = String(state.fights[0].diff || 0);
+      $('f_c2').value = `${state.fights[1].tier}-${state.fights[1].stage}`;
+      $('f_c2_diff').value = String(state.fights[1].diff || 0);
+      $('f_ham').value = `${state.fights[2].tier}-${state.fights[2].stage}`;
+      $('f_skl').value = `${state.fights[3].tier}-${state.fights[3].stage}`;
+      $('f_egg').value = `${state.fights[4].tier}-${state.fights[4].stage}`;
+      $('f_pot').value = `${state.fights[5].tier}-${state.fights[5].stage}`;
+    }
+
+    async function autoDetectStages() {
+      const btn = $('autoStagesBtn');
+      const statusEl = $('stagesStatus');
+      btn.disabled = true;
+      $('inlineAutoStages').disabled = true;
+      statusEl.textContent = 'Подбираю этапы: Кампания...';
+      await new Promise(ok => setTimeout(ok, 0));
+      try {
+        const st = calculateStats(state.profile, libs);
+        const PROBE = 24, PASS = 23;
+        const diffCount = libs.mainBattleConfig?.DifficultyScaling?.length || 3;
+        const baseStages = [];
+        for (const k of Object.keys(libs.mainBattleLibrary || {})) {
+          const a = k.match(/'AgeIdx': (\d+)/), b = k.match(/'BattleIdx': (\d+)/);
+          if (a && b) baseStages.push([Number(a[1]), Number(b[1])]);
+        }
+        baseStages.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+        const allMain = [];
+        for (let d = 0; d < diffCount; d++) for (const [a, b] of baseStages) allMain.push({ diff: d, ageIdx: a, battleIdx: b });
+        let lo = 0, hi = allMain.length - 1, wall = allMain.length - 1;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1, s = allMain[mid];
+          const r = mainBattleWins(st, state.profile, s.ageIdx, s.battleIdx, s.diff, libs, 1, PROBE);
+          if ((r?.wins || 0) >= PASS) lo = mid + 1;
+          else { wall = mid; hi = mid - 1; }
+          await new Promise(ok => setTimeout(ok, 0));
+        }
+        for (let k = 1; k <= 2 && wall > 0; k++) {
+          const prev = allMain[wall - 1];
+          const r = mainBattleWins(st, state.profile, prev.ageIdx, prev.battleIdx, prev.diff, libs, 1, PROBE);
+          if ((r?.wins || 0) < PASS) wall--; else break;
+        }
+        const c1 = allMain[wall], c2 = allMain[Math.min(wall + 1, allMain.length - 1)];
+
+        const findDungeonWall = async (type, lib, label) => {
+          if (!lib) return { tier: 1, stage: 1 };
+          statusEl.textContent = `Подбираю этапы: ${label}...`;
+          await new Promise(ok => setTimeout(ok, 0));
+          const lvls = Object.keys(lib).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+          let l = 0, h = lvls.length - 1, w = lvls.length - 1;
+          while (l <= h) {
+            const m = (l + h) >> 1;
+            const r = dungeonBattleWins(st, state.profile, type, lvls[m], libs, 1, PROBE);
+            if ((r?.wins || 0) >= PASS) l = m + 1; else { w = m; h = m - 1; }
+            await new Promise(ok => setTimeout(ok, 0));
+          }
+          for (let k = 1; k <= 2 && w > 0; k++) {
+            const r = dungeonBattleWins(st, state.profile, type, lvls[w - 1], libs, 1, PROBE);
+            if ((r?.wins || 0) < PASS) w--; else break;
+          }
+          const lvl = lvls[w] || 0;
+          return { tier: Math.floor(lvl / 10) + 1, stage: (lvl % 10) + 1 };
+        };
+
+        const ham = await findDungeonWall('hammer', libs.hammerThiefDungeonBattleLibrary, 'Вор молотов');
+        const skl = await findDungeonWall('skill', libs.skillDungeonBattleLibrary, 'Навыки');
+        const egg = await findDungeonWall('egg', libs.eggDungeonBattleLibrary, 'Яйца');
+        const pot = await findDungeonWall('potion', libs.potionDungeonBattleLibrary, 'Зомби-натиск');
+
+        state.fights = [
+          { ...state.fights[0], tier: c1.ageIdx + 1, stage: c1.battleIdx + 1, diff: c1.diff },
+          { ...state.fights[1], tier: c2.ageIdx + 1, stage: c2.battleIdx + 1, diff: c2.diff },
+          { ...state.fights[2], ...ham },
+          { ...state.fights[3], ...skl },
+          { ...state.fights[4], ...egg },
+          { ...state.fights[5], ...pot }
+        ];
+        renderFightsSettings();
+        persistState();
+        hide();
+        statusEl.textContent = `Найдены рабочие этапы: ${state.fights.map(fightLabel).join(' · ')}`;
+      } catch (err) {
+        statusEl.textContent = 'Ошибка автоподбора: ' + err.message;
+      } finally {
+        btn.disabled = false;
+        $('inlineAutoStages').disabled = false;
+      }
+    }
+
+    async function updateGameData() {
+      const btn = $('updateDbBtn');
+      const log = $('dbStatus');
+      btn.disabled = true;
+      log.textContent = 'Проверяю свежие конфиги 1vcian/fm...';
+      try {
+        const bases = [
+          'https://raw.githubusercontent.com/1vcian/fm/main/public/parsed_configs/',
+          'https://cdn.jsdelivr.net/gh/1vcian/fm@main/public/parsed_configs/',
+          'https://raw.githubusercontent.com/1vcian/fm/gh-pages/parsed_configs/',
+          'https://cdn.jsdelivr.net/gh/1vcian/fm@gh-pages/parsed_configs/'
+        ];
+        let base = null, versions = null;
+        for (const b of bases) {
+          try {
+            const res = await fetch(b + 'versions.json', { cache: 'no-store' });
+            if (res.ok) {
+              const v = await res.json();
+              if (Array.isArray(v) && v.length) { base = b; versions = v; break; }
+            }
+          } catch {}
+        }
+        if (!base) throw new Error('Не удалось связаться с GitHub.');
+        versions.sort((a, b) => b.localeCompare(a));
+        const latest = versions[0];
+        if (latest === state.libsVersion) {
+          log.textContent = `У тебя уже последняя база данных (${latest}).`;
+          return;
+        }
+        if (!confirm(`Найдена новая версия данных игры: ${latest} (сейчас ${state.libsVersion}). Загрузить?`)) {
+          log.textContent = `Доступна версия ${latest} (отменено).`;
+          return;
+        }
+        const SAFE_FILES = {
+          ascensionConfigsLibrary: 'AscensionConfigsLibrary.json', baseConfig: 'BaseConfig.json',
+          eggDungeonBattleLibrary: 'EggDungeonBattleLibrary.json', enemyAgeScalingLibrary: 'EnemyAgeScalingLibrary.json',
+          enemyLibrary: 'EnemyLibrary.json', hammerThiefDungeonBattleLibrary: 'HammerThiefDungeonBattleLibrary.json',
+          itemBalancingConfig: 'ItemBalancingConfig.json', itemBalancingLibrary: 'ItemBalancingLibrary.json',
+          mainBattleConfig: 'MainBattleConfig.json', mainBattleLibrary: 'MainBattleLibrary.json',
+          mountLibrary: 'MountLibrary.json', mountUpgradeLibrary: 'MountUpgradeLibrary.json',
+          petBalancingLibrary: 'PetBalancingLibrary.json', petBaseConfig: 'PetBaseConfig.json',
+          petLibrary: 'PetLibrary.json', petUpgradeLibrary: 'PetUpgradeLibrary.json',
+          playerSegments: 'PlayerSegments.json',
+          potionDungeonBattleLibrary: ['PotionDungeonBattleLibrary.json', 'ZombieRushDungeonBattleLibrary.json', 'ZombieDungeonBattleLibrary.json'],
+          projectilesLibrary: 'ProjectilesLibrary.json', secondaryStatLibrary: 'SecondaryStatLibrary.json',
+          setsLibrary: 'SetsLibrary.json', skillDungeonBattleLibrary: 'SkillDungeonBattleLibrary.json',
+          skillLibrary: 'SkillLibrary.json', skillPassiveLibrary: 'SkillPassiveLibrary.json',
+          skinUpgradeLibrary: 'SkinUpgradeLibrary.json', skinsLibrary: 'SkinsLibrary.json',
+          weaponLibrary: 'WeaponLibrary.json'
+        };
+        const ENGINE_CHECK = {
+          techNodesLibrary: 'TechNodesLibrary.json',
+          playerTechTreeNodeValuesLibrary: 'PlayerTechTreeNodeValuesLibrary.json',
+          playerTechTreePositionLibrary: 'PlayerTechTreePositionLibrary.json',
+          guildTechTreeUpgradeLibrary: 'GuildTechTreeUpgradeLibrary.json',
+          guildTechTreePositionLibrary: 'GuildTechTreePositionLibrary.json'
+        };
+
+        log.textContent = `Скачиваю таблицы патча ${latest}...`;
+        let updatedCount = 0;
+        const patchLibs = {};
+        await Promise.all(Object.entries(SAFE_FILES).map(async ([key, file]) => {
+          const list = Array.isArray(file) ? file : [file];
+          for (const fn of list) {
+            try {
+              const r = await fetch(`${base}${latest}/${fn}`, { cache: 'no-store' });
+              if (r.ok) {
+                const data = await r.json();
+                if (data && typeof data === 'object') { patchLibs[key] = data; updatedCount++; break; }
+              }
+            } catch {}
+          }
+        }));
+        if (updatedCount < 10) throw new Error('Слишком мало таблиц загрузилось.');
+
+        const breakingReasons = [];
+        const newSubstats = Object.keys(patchLibs.secondaryStatLibrary || {}).filter(k => !KNOWN_ENGINE_STATS.has(k));
+        if (newSubstats.length) breakingReasons.push(`новые сабстаты (${newSubstats.join(', ')})`);
+        const oldSkills = Object.keys(libs.skillLibrary || {}).sort().join(',');
+        const newSkills = Object.keys(patchLibs.skillLibrary || {}).sort().join(',');
+        if (patchLibs.skillLibrary && oldSkills !== newSkills) breakingReasons.push('изменились навыки');
+        let techChanged = false;
+        await Promise.all(Object.entries(ENGINE_CHECK).map(async ([key, file]) => {
+          try {
+            const r = await fetch(`${base}${latest}/${file}`, { cache: 'no-store' });
+            if (r.ok && JSON.stringify(await r.json()) !== JSON.stringify(libs[key])) techChanged = true;
+          } catch {}
+        }));
+        if (techChanged) breakingReasons.push('изменено дерево технологий / клана');
+
+        Object.assign(libs, patchLibs);
+        delete libs.mainBattleLookup;
+        state.libsVersion = latest;
+        state.engineOutdatedReason = breakingReasons.length ? breakingReasons.join(', ') : '';
+        await idbSet('custom-libs', { version: latest, libs });
+        resetWorkers();
+        refreshDropdowns();
+        syncFormToTarget();
+        checkEngineHealth();
+        persistState();
+        hide();
+        log.textContent = `✓ База обновлена до ${latest} (${updatedCount} таблиц) и сохранена в память устройства.` +
+          (breakingReasons.length ? ` ⚠️ Обнаружены изменения механик (${breakingReasons.join(', ')}).` : '');
+      } catch (err) {
+        log.textContent = 'Ошибка обновления: ' + err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function loadGistCfg() {
+      try { return JSON.parse(localStorage.getItem(GIST_KEY) || '{}'); } catch { return {}; }
+    }
+    function saveGistCfg() {
+      try {
+        localStorage.setItem(GIST_KEY, JSON.stringify({
+          token: $('gistToken').value.trim(),
+          gistId: $('gistId').value.trim()
+        }));
+      } catch {}
+    }
+    async function syncGistPush() {
+      saveGistCfg();
+      const { token, gistId } = loadGistCfg();
+      if (!token) { $('gistStatus').textContent = 'Укажи GitHub Token (право: gist).'; return; }
+      $('gistStatus').textContent = 'Отправляю профиль в Gist...';
+      try {
+        const body = {
+          description: 'Forge Check Sync State',
+          public: false,
+          files: { 'forge-check-state.json': { content: JSON.stringify(state, null, 2) } }
+        };
+        const url = gistId ? `https://api.github.com/gists/${encodeURIComponent(gistId)}` : 'https://api.github.com/gists';
+        const res = await fetch(url, {
+          method: gistId ? 'PATCH' : 'POST',
+          headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (!gistId && data.id) {
+          $('gistId').value = data.id;
+          saveGistCfg();
+        }
+        $('gistStatus').className = 'pos';
+        $('gistStatus').textContent = `✓ Отправлено в Gist (${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}). ID: ${data.id}`;
+      } catch (err) {
+        $('gistStatus').className = 'neg';
+        $('gistStatus').textContent = 'Ошибка отправки: ' + err.message;
+      }
+    }
+    async function syncGistPull() {
+      saveGistCfg();
+      const { token, gistId } = loadGistCfg();
+      if (!token || !gistId) { $('gistStatus').textContent = 'Укажи Token и Gist ID.'; return; }
+      $('gistStatus').textContent = 'Загружаю из Gist...';
+      try {
+        const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+          headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
+          cache: 'no-store'
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const raw = data.files?.['forge-check-state.json']?.content;
+        if (!raw) throw new Error('Файл forge-check-state.json не найден в Gist.');
+        const remote = JSON.parse(raw);
+        if (!remote?.profile?.items?.Weapon) throw new Error('Некорректный формат состояния.');
+        state = { ...state, ...remote };
+        persistState();
+        renderFightsSettings();
+        syncFormToTarget();
+        checkEngineHealth();
+        hide();
+        $('gistStatus').className = 'pos';
+        $('gistStatus').textContent = `✓ Загружено из Gist (${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}).`;
+      } catch (err) {
+        $('gistStatus').className = 'neg';
+        $('gistStatus').textContent = 'Ошибка загрузки: ' + err.message;
+      }
+    }
+
+    function diffProfiles(oldP, newP) {
+      const notes = [];
+      let itemChanges = 0;
+      for (const s of Object.keys(SLOTS)) if (JSON.stringify(oldP?.items?.[s]) !== JSON.stringify(newP?.items?.[s])) itemChanges++;
+      if (itemChanges) notes.push(`вещей: ${itemChanges}`);
+      let techChanges = 0;
+      for (const t of ['Forge', 'Power', 'SkillsPetTech', 'Clan']) {
+        const a = oldP?.techTree?.[t] || {}, b = newP?.techTree?.[t] || {};
+        for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if ((a[k] || 0) !== (b[k] || 0)) techChanges++;
+      }
+      if (techChanges) notes.push(`узлов дерева: ${techChanges}`);
+      if (JSON.stringify(oldP?.pets?.active) !== JSON.stringify(newP?.pets?.active)) notes.push('петы');
+      if (JSON.stringify(oldP?.mount?.active) !== JSON.stringify(newP?.mount?.active)) notes.push('маунт');
+      if (JSON.stringify(oldP?.skills) !== JSON.stringify(newP?.skills)) notes.push('навыки');
+      if (JSON.stringify(oldP?.misc) !== JSON.stringify(newP?.misc)) notes.push('вознесение/фея');
+      return notes.length ? 'Обновлено: ' + notes.join(', ') : 'Совпадает с текущим профилем';
+    }
+
+    function applyImportedJson(text, sourceName) {
+      try {
+        let obj = JSON.parse(String(text || '').trim());
+        if (obj?.profile?.items?.Weapon) obj = obj.profile;
+        if (!obj?.items?.Weapon) throw new Error('Не найден блок items.Weapon (нужен JSON из ForgeMaster Helper).');
+        const summary = diffProfiles(state.profile, obj);
+        state.baseProfile = structuredClone(obj);
+        state.profile = structuredClone(obj);
+        historyStack = [];
+        persistState();
+        syncFormToTarget();
+        checkEngineHealth();
+        const time = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+        $('importStatus').className = 'pos';
+        $('importStatus').textContent = `✓ Загружено (${sourceName || 'текст'}, ${time}): «${obj.name || 'профиль'}». ${summary}.`;
+        $('importJson').value = '';
+        hide();
+      } catch (err) {
+        $('importStatus').className = 'neg';
+        $('importStatus').textContent = 'Ошибка импорта: ' + err.message;
+      }
+    }
+
+    function hide() {
+      $('panel').hidden = true;
+      $('apply').hidden = true;
+      $('inlineAutoStages').hidden = true;
+      candidateProfile = null;
+    }
+
+    function commitProfile(next, msg, pushHistory) {
+      if (pushHistory) historyStack.push(structuredClone(state.profile));
+      if (historyStack.length > 25) historyStack.shift();
+      state.profile = next;
+      candidateProfile = null;
+      persistState();
+      syncFormToTarget();
+      const panel = $('panel');
+      panel.hidden = false;
+      panel.dataset.status = 'info';
+      $('apply').hidden = true;
+      $('inlineAutoStages').hidden = true;
+      $('verdict').textContent = msg;
+      $('reason').textContent = 'Изменения автоматически сохранены в памяти приложения.';
+      $('diff').textContent = '';
+      $('statsbox').textContent = '';
+      $('table').textContent = '';
+    }
+
+    async function init() {
+      if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      }
+      try {
+        const [defStateRes, baseLibsRes, cachedLibs] = await Promise.all([
+          fetch('./default-state.json', { cache: 'no-store' }),
+          fetch('./libs.json'),
+          idbGet('custom-libs')
+        ]);
+        if (!defStateRes.ok || !baseLibsRes.ok) throw new Error('Не удалось загрузить libs.json / default-state.json (открой через GitHub Pages или локальный сервер).');
+        const defState = await defStateRes.json();
+        const baseLibs = await baseLibsRes.json();
+
+        state = defState;
+        try {
+          const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || localStorage.getItem('fm-forge-check-v3-state') || 'null');
+          if (saved?.profile?.items?.Weapon && (saved.updatedAt || 0) >= (defState.updatedAt || 0)) {
+            state = { ...defState, ...saved };
+          }
+        } catch {}
+        state.droppedPets = Array.isArray(state.droppedPets) ? state.droppedPets : [];
+        state.historyLog = Array.isArray(state.historyLog) ? state.historyLog : [];
+
+        if (cachedLibs?.libs && cachedLibs.version && cachedLibs.version >= (state.libsVersion || '')) {
+          libs = cachedLibs.libs;
+          state.libsVersion = cachedLibs.version;
+        } else {
+          libs = baseLibs;
+        }
+
+        $('bootMsg').hidden = true;
+        $('appRoot').hidden = false;
+
+        const gistCfg = loadGistCfg();
+        $('gistToken').value = gistCfg.token || '';
+        $('gistId').value = gistCfg.gistId || '';
+
+        refreshDropdowns();
+        syncFormToTarget();
+        renderFightsSettings();
+        refreshHeader();
+        checkEngineHealth();
+        renderHistory();
+        renderAnalyticsStatic();
+      } catch (err) {
+        $('bootMsg').innerHTML = `<span class="neg">Ошибка запуска: ${escHtml(err.message)}</span>`;
+        return;
+      }
+
+      document.querySelectorAll('.autoselect').forEach(el => {
+        el.addEventListener('focus', () => setTimeout(() => el.select(), 0));
+      });
+
+      $('kind').onchange = () => { hide(); syncFormToTarget(); };
+      $('stat2').onchange = () => {
+        const has = !!$('stat2').value;
+        $('roll2box').hidden = !has;
+        $('clearStat2Btn').hidden = !has;
+        hide();
+      };
+      $('clearStat2Btn').onclick = () => {
+        $('stat2').value = '';
+        $('roll2box').hidden = true;
+        $('clearStat2Btn').hidden = true;
+        hide();
+      };
+      $('dropPetStat1').onchange = () => { $('dropPetRoll1box').hidden = !$('dropPetStat1').value; };
+      $('dropPetStat2').onchange = () => { $('dropPetRoll2box').hidden = !$('dropPetStat2').value; };
+      $('dropPetRarity').onchange = () => {
+        options('dropPetModel', petModelsForRarity($('dropPetRarity').value));
+        $('dropPetLevel').max = String(maxLevelInUpgrade(libs.petUpgradeLibrary, $('dropPetRarity').value));
+      };
+
+      $('addDropPetBtn').onclick = () => {
+        const rarity = $('dropPetRarity').value;
+        const id = Number($('dropPetModel').value) || 0;
+        const level = Number($('dropPetLevel').value);
+        const maxLvl = maxLevelInUpgrade(libs.petUpgradeLibrary, rarity);
+        if (!Number.isInteger(level) || level < 1 || level > maxLvl) { alert(`Уровень от 1 до ${maxLvl}.`); return; }
+        const secondaryStats = [];
+        const s1 = $('dropPetStat1').value;
+        if (s1) {
+          const v1 = Number($('dropPetRoll1').value.trim().replace(',', '.'));
+          if (!Number.isFinite(v1) || v1 <= 0) { alert('Проверь процент 1-го сабстата.'); return; }
+          secondaryStats.push({ statId: s1, value: v1 });
+        }
+        const s2 = $('dropPetStat2').value;
+        if (s2) {
+          const v2 = Number($('dropPetRoll2').value.trim().replace(',', '.'));
+          if (!Number.isFinite(v2) || v2 <= 0) { alert('Проверь процент 2-го сабстата.'); return; }
+          secondaryStats.push({ statId: s2, value: v2 });
+        }
+        state.droppedPets.push({ rarity, id, level, evolution: 0, secondaryStats });
+        persistState();
+        renderDroppedPetsBox();
+        syncFormToTarget();
+        hide();
+      };
+      $('clearDropPetsBtn').onclick = () => {
+        if (!state.droppedPets.length || !confirm('Очистить скамейку выпавших питомцев?')) return;
+        state.droppedPets = [];
+        persistState();
+        renderDroppedPetsBox();
+        syncFormToTarget();
+        hide();
+      };
+      $('addExtraSkillSelect').onchange = () => {
+        const id = $('addExtraSkillSelect').value;
+        if (!id) return;
+        state.profile.skills = state.profile.skills || { equipped: [], collection: {}, passives: {} };
+        state.profile.skills.passives = { ...(state.profile.skills.passives || {}), [id]: 1 };
+        persistState();
+        renderSkillsPoolBox();
+      };
+
+      $('runPetsOptBtn').onclick = optimizePets;
+      $('runSkillsOptBtn').onclick = optimizeSkillsAndFairy;
+      $('runSubstatRankBtn').onclick = runSubstatRanking;
+      $('clearHistoryBtn').onclick = () => { state.historyLog = []; persistState(); };
+
+      $('form').oninput = e => {
+        const id = e.target.id;
+        if (id === 'kind' || id.startsWith('dropPet') || id === 'petsIncludeActive' || id === 'petsEqualizeLevel' || id === 'mountEqualizeLevel' || e.target.closest('#skillsPoolBox')) return;
+        hide();
+        if (id === 'slot') syncFormToTarget();
+        else if (id === 'age') updateModels();
+        else if (id === 'mountRarity') {
+          updateModels();
+          $('level').max = String(maxLevelInUpgrade(libs.mountUpgradeLibrary, $('mountRarity').value));
+        }
+      };
+
+      $('form').onsubmit = async e => {
+        e.preventDefault();
+        const kind = $('kind').value;
+        if (kind === 'pets') { optimizePets(); return; }
+        if (kind === 'skills') { optimizeSkillsAndFairy(); return; }
+        hide();
+
+        const k1 = $('stat').value;
+        const cfg1 = libs.secondaryStatLibrary[k1];
+        const raw1 = $('roll').value.trim().replace(',', '.');
+        const val1 = Number(raw1);
+        const level = Number($('level').value);
+        const max1 = Math.round((cfg1?.UpperRange || 1) * 10000) / 100;
+        const maxLvl = Number($('level').max) || 99;
+
+        const panel = $('panel');
+        panel.hidden = false;
+        panel.dataset.status = 'info';
+        $('table').textContent = '';
+        $('diff').textContent = '';
+        $('statsbox').textContent = '';
+        $('reason').textContent = '';
+
+        if (!raw1 || !Number.isFinite(val1) || val1 <= 0 || val1 > max1 || !Number.isInteger(level) || level < 1 || level > maxLvl) {
+          $('verdict').textContent = 'Проверь ввод';
+          $('reason').textContent = `Процент для «${STAT_NAMES[k1] || k1}» — от 0.1 до ${max1}%. Уровень — от 1 до ${maxLvl}.`;
+          return;
+        }
+        const secondaryStats = [{ statId: k1, value: val1 }];
+        const k2 = $('stat2').value;
+        if (k2) {
+          const cfg2 = libs.secondaryStatLibrary[k2];
+          const raw2 = $('roll2').value.trim().replace(',', '.');
+          const val2 = Number(raw2);
+          const max2 = Math.round((cfg2?.UpperRange || 1) * 10000) / 100;
+          if (!raw2 || !Number.isFinite(val2) || val2 <= 0 || val2 > max2) {
+            $('verdict').textContent = 'Проверь 2-й сабстат';
+            $('reason').textContent = `Допустимый процент для «${STAT_NAMES[k2] || k2}» — от 0.1 до ${max2}%.`;
+            return;
+          }
+          secondaryStats.push({ statId: k2, value: val2 });
+        }
+
+        const q = structuredClone(state.profile);
+        let target, targetLabel = '';
+        if (kind === 'item') {
+          const slot = $('slot').value;
+          const age = Number($('age').value);
+          const prevItem = q.items[slot] || { rarity: 'Common' };
+          const idx = slot === 'Weapon' ? Number($('model').value) : validItemIdx(slot, age, prevItem.age === age ? prevItem.idx : undefined);
+          q.items[slot] = { ...prevItem, age, level, idx, secondaryStats };
+          target = { kind: 'item', slot };
+          targetLabel = `${SLOTS[slot]} ур.${level}`;
+        } else {
+          const rarity = $('mountRarity').value;
+          const id = Number($('mountModel').value) || 0;
+          const eqMount = $('mountEqualizeLevel').checked;
+          const curLvl = state.profile.mount?.active?.level || 1;
+          const testLvl = eqMount ? Math.max(level, curLvl) : level;
+          q.mount = q.mount || { collection: {}, savedBuilds: [] };
+          q.mount.active = { rarity, id, level: testLvl, secondaryStats };
+          target = { kind: 'mount' };
+          targetLabel = `Маунт ${RARITY_RU[rarity] || rarity} ур.${testLvl}`;
+        }
+
+        const controls = [...$('form').elements, $('reset'), $('undo'), $('autoStagesBtn')];
+        controls.forEach(x => { if (x) x.disabled = true; });
+        const t0 = performance.now();
+        try {
+          const r = await evaluatePair(state.profile, q, target, (step, th) => {
+            $('verdict').textContent = `Проверка · ${step} / 16` + (th > 1 ? ` (${th} п.)` : '');
+          });
+          const sec = ((performance.now() - t0) / 1000).toFixed(2);
+          panel.dataset.status = r.status;
+          $('verdict').textContent = r.title;
+          $('reason').textContent = r.reason;
+          $('inlineAutoStages').hidden = r.status !== 'warn';
+
+          const rowsHtml = r.fightMetrics.map(m => {
+            const cell = (wr, pr, isZero) => isZero
+              ? `0%<br><small>HP врагов ${fmt(pr, 1)}%</small>`
+              : (wr < 100 ? `${fmt(wr, 1)}%<br><small>HP ${fmt(pr, 1)}%</small>` : '100%');
+            const cls = m.better ? 'pos' : m.worse ? 'neg' : 'neu';
+            const mark = m.better ? '▲ ' : m.worse ? '▼ ' : '≈ ';
+            return `<tr><td>${m.label} <small>(${m.roleTag})</small></td><td>${cell(m.winRateA, m.progA, m.winsA === 0)}</td><td>${cell(m.winRateB, m.progB, m.winsB === 0)}</td><td class="${cls}">${mark}${m.deltaText}</td></tr>`;
+          }).join('');
+          $('table').innerHTML = '<tr><th>Бой</th><th>Сейчас</th><th>Замена</th><th>Сдвиг</th></tr>' + rowsHtml;
+          $('diff').textContent =
+            `Кампания: ${r.camp.mean >= 0 ? '+' : ''}${fmt(100 * r.camp.mean, 2)} ± ${fmt(100 * r.camp.band, 2)} п. п. · ` +
+            `Данжи (при ничьей): ${r.dungeons.mean >= 0 ? '+' : ''}${fmt(100 * r.dungeons.mean, 2)} ± ${fmt(100 * r.dungeons.band, 2)} п. п. · ${sec} с`;
+          $('statsbox').innerHTML =
+            `<span>Урон: <b>${fmtInt(r.before.totalDamage)} → ${fmtInt(r.after.totalDamage)}</b>${fmtDeltaPct(r.before.totalDamage, r.after.totalDamage)}</span>` +
+            `<span>DPS: <b>${fmtInt(r.before.realTotalDps)} → ${fmtInt(r.after.realTotalDps)}</b>${fmtDeltaPct(r.before.realTotalDps, r.after.realTotalDps)}</span>` +
+            `<span>HP: <b>${fmtInt(r.before.totalHealth)} → ${fmtInt(r.after.totalHealth)}</b>${fmtDeltaPct(r.before.totalHealth, r.after.totalHealth)}</span>` +
+            `<span>Отхил/с: <b>${fmtInt(r.before.realTotalHps)} → ${fmtInt(r.after.realTotalHps)}</b>${fmtDeltaPct(r.before.realTotalHps, r.after.realTotalHps)}</span>`;
+
+          candidateProfile = q;
+          candidateSummary = targetLabel;
+          $('apply').textContent = kind === 'mount' ? 'Я надел этого маунта в игре' : 'Я надел эту вещь в игре';
+          $('apply').hidden = false;
+
+          pushHistoryEntry({
+            target: targetLabel,
+            verdict: r.title,
+            delta: `Кампания ${r.camp.mean >= 0 ? '+' : ''}${fmt(100 * r.camp.mean, 1)} п.п., DPS${fmtDeltaPct(r.before.realTotalDps, r.after.realTotalDps)}`
+          });
+        } catch (err) {
+          panel.dataset.status = 'sell';
+          $('verdict').textContent = 'Расчёт прерван';
+          $('reason').textContent = String(err);
+        } finally {
+          controls.forEach(x => { if (x) x.disabled = false; });
+        }
+      };
+
+      $('apply').onclick = () => {
+        if (!candidateProfile) return;
+        const lbl = candidateSummary;
+        commitProfile(candidateProfile, 'Применено — профиль обновлён', true);
+        if (lbl) pushHistoryEntry({ target: lbl, verdict: 'Надето', delta: 'сохранено в профиль' });
+      };
+      $('undo').onclick = () => {
+        if (historyStack.length) commitProfile(historyStack.pop(), 'Последняя замена отменена', false);
+      };
+      $('reset').onclick = () => {
+        if (confirm('Вернуть комплект к последнему загруженному базовому экспорту?')) {
+          historyStack = [];
+          commitProfile(structuredClone(state.baseProfile), 'Базовый комплект восстановлен', false);
+        }
+      };
+      $('fightsSave').onclick = () => {
+        const parsed = [
+          { ...state.fights[0], ...parseStage($('f_c1').value), diff: Number($('f_c1_diff').value) },
+          { ...state.fights[1], ...parseStage($('f_c2').value), diff: Number($('f_c2_diff').value) },
+          { ...state.fights[2], ...parseStage($('f_ham').value) },
+          { ...state.fights[3], ...parseStage($('f_skl').value) },
+          { ...state.fights[4], ...parseStage($('f_egg').value) },
+          { ...state.fights[5], ...parseStage($('f_pot').value) }
+        ];
+        const bad = parsed.find(f => !f.tier || !validateFightRow(f));
+        if (bad) { alert(`Этап «${bad.title}» задан неверно (формат: 9-3, 5-9).`); return; }
+        state.fights = parsed;
+        persistState();
+        hide();
+        $('stagesStatus').textContent = 'Этапы сохранены.';
+      };
+      $('autoStagesBtn').onclick = autoDetectStages;
+      $('inlineAutoStages').onclick = autoDetectStages;
+      $('updateDbBtn').onclick = updateGameData;
+      $('gistPushBtn').onclick = syncGistPush;
+      $('gistPullBtn').onclick = syncGistPull;
+      $('importBtn').onclick = () => applyImportedJson($('importJson').value, 'текст');
+
+      const readJsonFile = file => {
+        if (!file) return;
+        const fr = new FileReader();
+        fr.onload = () => applyImportedJson(fr.result, file.name);
+        fr.readAsText(file);
+      };
+      $('importFile').onchange = e => { readJsonFile(e.target.files?.[0]); e.target.value = ''; };
+      const dz = $('dropzone');
+      dz.ondragover = e => { e.preventDefault(); dz.classList.add('over'); };
+      dz.ondragleave = () => dz.classList.remove('over');
+      dz.ondrop = e => { e.preventDefault(); dz.classList.remove('over'); readJsonFile(e.dataTransfer.files?.[0]); };
+
+      $('exportBtn').onclick = async () => {
+        const txt = JSON.stringify(state.profile);
+        try { await navigator.clipboard.writeText(txt); alert('Профиль скопирован в буфер обмена.'); }
+        catch { $('importJson').value = txt; alert('Профиль выведен в текстовое поле.'); }
+      };
+      $('downloadJsonBtn').onclick = () => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(state.profile, null, 2)], { type: 'application/json' }));
+        a.download = `fm-profile-${(state.profile.name || 'export').replace(/[^a-zA-Z0-9_-]/g, '')}.json`;
+        a.click();
+      };
+    }
+
+    init();
+  })();

@@ -1,0 +1,62 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f4f2eb;color:#192f34;font:15.5px/1.5 "Segoe UI",system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent}
+main{max-width:860px;margin:auto;padding:18px 14px 64px}
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+h1{font:600 clamp(24px,5vw,38px)/1.1 Georgia,serif;margin:0}
+.meta{color:#4a605f;font-size:13.5px;margin:6px 0 0}
+section,details{background:#fff;border:1px solid #d5dad3;border-radius:14px;padding:16px 18px;margin-top:12px}
+.banner{background:#fff3cd;border:2px solid #d97706;border-radius:12px;padding:14px 16px;margin-top:12px;color:#663c00}
+.banner b{display:block;font-size:15px;margin-bottom:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.subgrid{display:contents}
+label{display:block;font-weight:600;font-size:13.5px}
+select,input,button,textarea{font:inherit;border:1px solid #859795;border-radius:8px;padding:9px 10px;width:100%;margin-top:4px;background:#fff;color:#192f34;min-height:42px}
+textarea{min-height:76px;font-family:Consolas,monospace;font-size:12px}
+button{background:#185749;color:#fff;font-weight:650;cursor:pointer;width:auto;padding:10px 16px;border-color:#185749}
+button:disabled{opacity:.55;cursor:wait}
+button.secondary{color:#185749;background:#fff}
+button.mini{padding:5px 10px;font-size:12.5px;margin:0;min-height:32px}
+.inlinefield{display:flex;gap:6px;align-items:center}
+.inlinefield select{flex:1}
+p{margin:.5em 0}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin-top:10px;font-size:14px}
+th,td{text-align:right;border-bottom:1px solid #e1e6e1;padding:7px 5px;vertical-align:top}
+th:first-child,td:first-child{text-align:left}
+small{color:#526968;font-weight:400}
+summary{cursor:pointer;font-weight:700;padding:2px 0}
+.pos{color:#146c43;font-weight:600}
+.neg{color:#b02a37;font-weight:600}
+.neu{color:#5a6b6a}
+.stats{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:13.5px;background:#f7f8f5;border-radius:8px;padding:10px 12px;margin:10px 0}
+#panel[data-status="keep"]{border-left:6px solid #146c43}
+#panel[data-status="sell"]{border-left:6px solid #b02a37}
+#panel[data-status="warn"]{border-left:6px solid #cc7a00}
+#panel[data-status="info"]{border-left:6px solid #185749}
+#verdict{margin:0 0 6px}
+.actions{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.modebar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid #e7ebe6}
+.modebar label{display:flex;align-items:center;gap:8px;margin:0;width:100%}
+.modebar select{flex:1;max-width:340px;margin:0}
+.petbox{background:#f7f8f5;border:1px solid #dde3dc;border-radius:10px;padding:12px 14px;margin-top:12px}
+.petbox h3{margin:0 0 8px;font-size:14.5px}
+.petrow,.skillitem{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid #e6eae5;font-size:14px}
+.petrow:last-child,.skillitem:last-child{border-bottom:none}
+.checkinline{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13.5px;margin-top:8px;cursor:pointer}
+.checkinline input{width:20px;height:20px;min-height:auto;margin:0;flex:0 0 auto}
+.dropzone{border:2px dashed #9ab0ad;border-radius:10px;padding:14px;text-align:center;margin:10px 0;background:#fafbf9;font-size:14px}
+.dropzone.over{border-color:#185749;background:#edf5f2}
+.dropzone input[type=file]{width:auto;border:none;padding:4px 0;background:transparent;min-height:auto}
+.stagepair{display:grid;grid-template-columns:1fr auto;gap:6px}
+.attrgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:10px}
+.attrblock{background:#f7f8f5;border:1px solid #e2e6e1;border-radius:8px;padding:10px 12px}
+.attrblock table{margin-top:6px;font-size:13px}
+.boot{text-align:center;padding:36px 16px;font-weight:600;color:#4a605f}
+[hidden]{display:none!important}
+@media (max-width:520px){
+  main{padding:12px 10px 56px}
+  section,details{padding:14px}
+  .grid{grid-template-columns:1fr 1fr}
+  table{font-size:13px}
+  button{width:100%}
+  button.mini{width:auto}
+}
