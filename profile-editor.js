@@ -1,4 +1,4 @@
-(function forgeProfileEditorV42() {
+(function forgeProfileEditorV421() {
     const { calculateStats } = load('utils/statEngine.js');
     const { clanNodeCaps, clanNodeValueAtLevel, clanNodeMaxLevel, isInfiniteClanNode } = load('utils/clanTechStacking.js');
     const { SEASON_STATS, fairySummary } = load('utils/fairies.js');
@@ -12,6 +12,7 @@
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     }[c]));
     const fmt = (n, d = 1) => Number(n || 0).toLocaleString('ru-RU', { maximumFractionDigits: d });
+    const fmtPct1 = n => Number(n || 0).toLocaleString('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
     const fmtInt = n => Math.round(Number(n || 0)).toLocaleString('ru-RU');
 
     const THEME_KEY = 'fm-forge-check-theme';
@@ -103,17 +104,55 @@
       return String(type || 'Узел').replace(/([a-z0-9])([A-Z])/g, '$1 $2');
     }
 
-    function getPersonalNodeMax(node, nodeData) {
+    function getPersonalNodeMax(node, nodeData, libs) {
       const tier = node.Tier ?? 0;
+      const valLib = libs?.playerTechTreeNodeValuesLibrary?.[node.Type];
+      const rawNode = libs?.techNodesLibrary?.[node.Type];
       const cands = [
-        node.MaxLevel, node.maxLevel,
+        node.MaxLevel, node.maxLevel, node.MaxUpgradeLevel,
         nodeData?.MaxLevelByTier?.[tier],
         nodeData?.StatsByTier?.[tier]?.[0]?.MaxLevel,
         nodeData?.MaxLevel,
-        nodeData?.Stats?.[0]?.MaxLevel
+        nodeData?.Stats?.[0]?.MaxLevel,
+        valLib?.MaxLevel,
+        rawNode?.MaxLevel
       ];
       for (const c of cands) if (typeof c === 'number' && c > 0) return Math.floor(c);
       return 999;
+    }
+
+    function calcPersonalTreeProgress(treeKey, profile, libs) {
+      const nodes = libs.techTreePositionLibrary?.[treeKey]?.Nodes || [];
+      const levels = profile.techTree?.[treeKey] || {};
+      let cur = 0, max = 0;
+      for (const node of nodes) {
+        const m = getPersonalNodeMax(node, libs.techTreeLibrary?.[node.Type], libs);
+        const l = Math.max(0, Number(levels[node.Id]) || 0);
+        if (m < 999) {
+          cur += Math.min(l, m);
+          max += m;
+        }
+      }
+      return { cur, max, pct: max > 0 ? (cur / max) * 100 : 0 };
+    }
+
+    function calcClanTreeProgress(profile, libs) {
+      const guildPos = libs.guildTechTreePositionLibrary || {};
+      const guildUpgrade = libs.guildTechTreeUpgradeLibrary || {};
+      const levels = profile.techTree?.Clan || {};
+      let cur = 0, max = 0, infExtra = 0, id = 0;
+      for (const cat of Object.keys(guildPos)) {
+        for (const nodeType of (guildPos[cat]?.Nodes || [])) {
+          const baseMax = clanNodeMaxLevel(guildUpgrade[nodeType]);
+          const l = Math.max(0, Number(levels[id++]) || 0);
+          if (baseMax > 0) {
+            cur += Math.min(l, baseMax);
+            max += baseMax;
+            if (l > baseMax) infExtra += (l - baseMax);
+          }
+        }
+      }
+      return { cur, max, infExtra, pct: max > 0 ? (cur / max) * 100 : 0 };
     }
 
     function formatTechVal(val, stat) {
@@ -249,7 +288,6 @@
       return { positions, width: Math.max(320, maxX), height: Math.max(180, maxY), nodeW: NODE_W, nodeH: NODE_H };
     }
 
-    // --- Theme, Header Sync, Auto-Push, SW Update Banner ---
     function applyTheme(mode) {
       document.documentElement.dataset.theme = mode;
       try { localStorage.setItem(THEME_KEY, mode); } catch {}
@@ -394,15 +432,30 @@
     function updateLiveBar() {
       const bar = document.getElementById('peLiveBar');
       if (!bar || !ctx) return;
-      const st = calculateStats(ctx.getState().profile, ctx.getLibs());
+      const profile = ctx.getState().profile;
+      const libs = ctx.getLibs();
+      const st = calculateStats(profile, libs);
+      const pForge = calcPersonalTreeProgress('Forge', profile, libs);
+      const pPower = calcPersonalTreeProgress('Power', profile, libs);
+      const pSkills = calcPersonalTreeProgress('SkillsPetTech', profile, libs);
+      const pClan = calcClanTreeProgress(profile, libs);
+      const clanExtra = pClan.infExtra > 0 ? ` +${pClan.infExtra}∞` : '';
+
       bar.innerHTML =
+        `<div class="pe-live-row">` +
         `<span>Урон: <b>${fmtInt(st.totalDamage)}</b></span>` +
         `<span>DPS: <b>${fmtInt(st.realTotalDps)}</b></span>` +
         `<span>HP: <b>${fmtInt(st.totalHealth)}</b></span>` +
-        `<span>Сила: <b>${fmtInt(st.power)}</b></span>`;
+        `<span>Сила: <b>${fmtInt(st.power)}</b></span>` +
+        `</div>` +
+        `<div class="pe-prog-summary">` +
+        `<span>Кузня: <b>${fmtPct1(pForge.pct)}</b></span>` +
+        `<span>Сила: <b>${fmtPct1(pPower.pct)}</b></span>` +
+        `<span>Навыки/петы: <b>${fmtPct1(pSkills.pct)}</b></span>` +
+        `<span>Клан: <b>${fmtPct1(pClan.pct)}${clanExtra}</b></span>` +
+        `</div>`;
     }
 
-    // --- Tab 1: Visual Tech Trees + List ---
     function renderTreesTab(host) {
       const profile = ctx.getState().profile;
       const libs = ctx.getLibs();
@@ -414,18 +467,29 @@
       const nodesById = new Map(nodes.map(n => [n.Id, n]));
       if (!nodesById.has(selectedNodeId)) selectedNodeId = nodes[0]?.Id ?? null;
 
+      const progMap = {
+        Forge: calcPersonalTreeProgress('Forge', profile, libs),
+        Power: calcPersonalTreeProgress('Power', profile, libs),
+        SkillsPetTech: calcPersonalTreeProgress('SkillsPetTech', profile, libs)
+      };
+      const curProg = progMap[activeTree];
+
       const headerHtml =
         `<div class="pe-subtabs">` +
         Object.entries(TREE_LABELS).map(([k, lbl]) =>
-          `<button type="button" class="pe-subtab${activeTree === k ? ' active' : ''}" data-tree="${k}">${lbl}</button>`
+          `<button type="button" class="pe-subtab${activeTree === k ? ' active' : ''}" data-tree="${k}">${lbl} · ${fmtPct1(progMap[k].pct)}</button>`
         ).join('') +
         `<button type="button" class="pe-subtab pe-view-toggle" id="peTreeViewBtn" style="margin-left:auto">${treeViewMode === 'graph' ? '📋 Список' : '🌳 Ветки'}</button>` +
+        `</div>` +
+        `<div class="pe-progbar-box">` +
+        `<div class="pe-progbar-top"><span><b>${TREE_LABELS[activeTree]}:</b> прокачано <b>${fmtPct1(curProg.pct)}</b></span><small>${curProg.cur} / ${curProg.max} ур.</small></div>` +
+        `<div class="pe-progbar-track"><div class="pe-progbar-fill" style="width:${Math.min(100, curProg.pct).toFixed(2)}%"></div></div>` +
         `</div>`;
 
       const setNodeLvl = (id, nextVal, rerender) => {
         const node = nodesById.get(id);
         if (!node) return;
-        const maxLvl = getPersonalNodeMax(node, libs.techTreeLibrary?.[node.Type]);
+        const maxLvl = getPersonalNodeMax(node, libs.techTreeLibrary?.[node.Type], libs);
         const v = Math.max(0, Math.min(maxLvl, Math.floor(Number(nextVal) || 0)));
         snapshotOnce();
         if (v > 0) levels[id] = v; else delete levels[id];
@@ -464,7 +528,7 @@
           const baseVal = tierStat?.Value ?? statMeta?.Value ?? 0;
           const inc = tierStat?.ValueIncrease ?? statMeta?.ValueIncrease ?? 0;
           const totalVal = lvl > 0 ? baseVal + Math.max(0, lvl - 1) * inc : 0;
-          const maxLvl = getPersonalNodeMax(node, nodeData);
+          const maxLvl = getPersonalNodeMax(node, nodeData, libs);
           const reqsOk = checkNodeReqs(nodesById, levels, node.Id);
           const stateCls = lvl > 0 && !reqsOk
             ? 'is-warn'
@@ -489,7 +553,7 @@
           const baseVal = tierStat?.Value ?? statMeta?.Value ?? 0;
           const inc = tierStat?.ValueIncrease ?? statMeta?.ValueIncrease ?? 0;
           const totalVal = lvl > 0 ? baseVal + Math.max(0, lvl - 1) * inc : 0;
-          const maxLvl = getPersonalNodeMax(node, nodeData);
+          const maxLvl = getPersonalNodeMax(node, nodeData, libs);
           const reqsOk = checkNodeReqs(nodesById, levels, node.Id);
           const missing = (node.Requirements || []).filter(r => !(Number(levels[r]) > 0));
           inspectorHtml = `<div class="pe-inspector">
@@ -558,7 +622,7 @@
           const tierStat = nodeData?.StatsByTier?.[tier]?.[0];
           const statMeta = nodeData?.Stats?.[0];
           const totalVal = lvl > 0 ? (tierStat?.Value ?? statMeta?.Value ?? 0) + Math.max(0, lvl - 1) * (tierStat?.ValueIncrease ?? statMeta?.ValueIncrease ?? 0) : 0;
-          const maxLvl = getPersonalNodeMax(node, nodeData);
+          const maxLvl = getPersonalNodeMax(node, nodeData, libs);
           const reqsOk = checkNodeReqs(nodesById, levels, node.Id);
           const missing = (node.Requirements || []).filter(r => !(Number(levels[r]) > 0));
           const warnHtml = lvl > 0 && !reqsOk
@@ -609,7 +673,6 @@
       if (vBtn) vBtn.onclick = () => { treeViewMode = treeViewMode === 'graph' ? 'list' : 'graph'; renderTabBody(); };
     }
 
-    // --- Tab 2: Clan Tree ---
     function renderClanTab(host) {
       const profile = ctx.getState().profile;
       const libs = ctx.getLibs();
@@ -619,6 +682,7 @@
       const guildPos = libs.guildTechTreePositionLibrary || {};
       const guildUpgrade = libs.guildTechTreeUpgradeLibrary || {};
       const { caps, treeMaxed } = clanNodeCaps(guildPos, guildUpgrade, levels);
+      const clanProg = calcClanTreeProgress(profile, libs);
       const q = clanSearch.trim().toLowerCase();
 
       let globalId = 0;
@@ -663,7 +727,12 @@
         return `<div class="pe-cat"><h4>${esc(g.cat)}</h4>${rows}</div>`;
       }).join('') || '<p><small>Клановые узлы не найдены.</small></p>';
 
+      const extraTxt = clanProg.infExtra > 0 ? ` (+${clanProg.infExtra} ∞)` : '';
       host.innerHTML =
+        `<div class="pe-progbar-box">` +
+        `<div class="pe-progbar-top"><span><b>Клан:</b> прокачано <b>${fmtPct1(clanProg.pct)}</b>${extraTxt}</span><small>${clanProg.cur} / ${clanProg.max} ур.</small></div>` +
+        `<div class="pe-progbar-track"><div class="pe-progbar-fill" style="width:${Math.min(100, clanProg.pct).toFixed(2)}%"></div></div>` +
+        `</div>` +
         `<div class="pe-toolbar">` +
         `<input id="peClanSearch" type="text" placeholder="Поиск в клановом дереве..." value="${esc(clanSearch)}">` +
         `<small>Клан-дерево закрыто: <b>${treeMaxed ? 'Да (∞ открыты)' : 'Нет'}</b></small>` +
@@ -690,7 +759,6 @@
       });
     }
 
-    // --- Tab 3: Direct Equipment / Mount / Pets Editor ---
     function renderEquipTab(host) {
       const profile = ctx.getState().profile;
       const libs = ctx.getLibs();
@@ -831,11 +899,7 @@
         const rar = host.querySelector('#peMntRar').value;
         snapshotOnce();
         profile.mount = profile.mount || { collection: {}, savedBuilds: [] };
-        if (!rar) {
-          profile.mount.active = null;
-          notifyChange(true);
-          return;
-        }
+        if (!rar) { profile.mount.active = null; notifyChange(true); return; }
         const prev = profile.mount.active || { id: 0, level: 1, secondaryStats: [] };
         const lvl = host.querySelector('#peMntLvl') ? Math.max(1, Math.floor(Number(host.querySelector('#peMntLvl').value) || 1)) : (prev.level || 1);
         const subs = [];
@@ -846,9 +910,7 @@
           const s2 = host.querySelector('#peMntS2').value;
           const v2 = Number(host.querySelector('#peMntV2').value.trim().replace(',', '.'));
           if (s2 && Number.isFinite(v2) && v2 > 0) subs.push({ statId: s2, value: v2 });
-        } else {
-          subs.push(...(prev.secondaryStats || []));
-        }
+        } else subs.push(...(prev.secondaryStats || []));
         profile.mount.active = { rarity: rar, id: prev.id || 0, level: lvl, secondaryStats: subs };
         notifyChange(rerender);
       };
@@ -879,11 +941,7 @@
         el.onchange = () => savePetSlot(Number(el.dataset.i), false);
       });
       host.querySelectorAll('.pe-pet-del').forEach(btn => {
-        btn.onclick = () => {
-          snapshotOnce();
-          profile.pets.active.splice(Number(btn.dataset.i), 1);
-          notifyChange(true);
-        };
+        btn.onclick = () => { snapshotOnce(); profile.pets.active.splice(Number(btn.dataset.i), 1); notifyChange(true); };
       });
       const addPet = host.querySelector('#peAddPetSlot');
       if (addPet) addPet.onclick = () => {
@@ -894,7 +952,6 @@
       };
     }
 
-    // --- Tab 4: Skills ---
     function renderSkillsTab(host) {
       const profile = ctx.getState().profile;
       const libs = ctx.getLibs();
@@ -1004,7 +1061,6 @@
       });
     }
 
-    // --- Tab 5: Ascensions & Fairy ---
     function renderAscensionTab(host) {
       const profile = ctx.getState().profile;
       const libs = ctx.getLibs();
@@ -1068,7 +1124,6 @@
       host.querySelector('#peUseSkinWindup').onchange = e => { snapshotOnce(); profile.misc.useSkinWindup = e.target.checked; notifyChange(false); };
     }
 
-    // --- Tab 6: Skins ---
     function renderSkinsTab(host) {
       const profile = ctx.getState().profile;
       const libs = ctx.getLibs();
@@ -1164,7 +1219,6 @@
       bindSkinStat('.pe-sk-hp', 'Health');
     }
 
-    // --- Tab 7: Build Presets ---
     function renderPresetsTab(host) {
       const st = ctx.getState();
       st.buildPresets = Array.isArray(st.buildPresets) ? st.buildPresets : [];
@@ -1237,10 +1291,7 @@
         };
       });
       host.querySelectorAll('.pe-bp-del').forEach(b => {
-        b.onclick = () => {
-          st.buildPresets.splice(Number(b.dataset.i), 1);
-          notifyChange(true);
-        };
+        b.onclick = () => { st.buildPresets.splice(Number(b.dataset.i), 1); notifyChange(true); };
       });
     }
 
