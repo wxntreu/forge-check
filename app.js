@@ -1,4 +1,4 @@
-(function runForgeApp() {
+(function runForgeAppV422() {
     const $ = id => document.getElementById(id);
     const escHtml = s => String(s || '').replace(/[&<>"']/g, c => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -14,6 +14,11 @@
     const GIST_KEY = 'fm-forge-check-gist';
     const IDB_NAME = 'forge-check-db';
     const IDB_STORE = 'kv';
+
+    const CAMP_MIN_DELTA = 0.005;   // 0.5 п. п. порог шума для кампании
+    const DUNG_MIN_DELTA = 0.0025;  // 0.25 п. п. порог шума для среднего по данжам
+    const BAL_MIN_DELTA = 0.004;    // 0.4 п. п. порог для режима 50/50
+    const ROW_MIN_DELTA = 0.001;    // 0.1 п. п. порог подсветки стрелок в таблице
 
     const SLOTS = {
       Belt: 'Пояс', Weapon: 'Оружие', Helmet: 'Шлем', Body: 'Броня',
@@ -36,6 +41,33 @@
       5: ['Двойная сабля', 'Ионный бластер', 'Изобарический резак', 'Свет и щит', 'Плазменная винтовка', 'Лучевое оружие'],
       6: ['Проецируемая сабля', 'Копьё', 'Трезубец', 'Виртуальный лук', 'Виртуальный пистолет', 'Виртуальный меч']
     };
+    const PET_NAMES_RU = {
+      Common: { 0: 'Курица', 1: 'Собака', 2: 'Кот', 3: 'Улитка', 4: 'Мышь', 5: 'Черепаха' },
+      Rare: { 0: 'Ёж', 1: 'Медведь', 2: 'Страус', 3: 'Паук', 4: 'Скорпион' },
+      Epic: { 0: 'Грифон', 1: 'Панда', 2: 'Единорог', 3: 'Тигр', 4: 'Саблезуб' },
+      Legendary: { 0: 'Змей', 1: 'Цербер', 2: 'Кицунэ' },
+      Ultimate: { 0: 'Электри', 1: 'Энт', 2: 'Зачарованный лось' },
+      Mythic: { 0: 'Дракончик', 1: 'Джинн', 2: 'Призрачный тигр' },
+      Heroic: { 0: 'Ховер-бот', 1: 'Кристальный голем', 2: 'Белый львёнок' },
+      Infinite: { 0: 'Маска затмения', 1: 'Звёздный кит', 2: 'Чернильный олень' },
+      Eternal: { 0: 'Призменный журавль', 1: 'Золотой огонёк', 2: 'Космическая медуза' }
+    };
+    const MOUNT_NAMES_RU = {
+      Common: { 0: 'Кувшинка', 1: 'Лист лилии', 2: 'Коричневый лист' },
+      Rare: { 0: 'Коричневый конь', 1: 'Динозавр', 2: 'Краб', 3: 'Черепаха' },
+      Epic: { 0: 'Свинья', 1: 'Козёл' },
+      Legendary: { 0: 'Байк', 1: 'Гигантская пчела' },
+      Ultimate: { 0: 'Моноколесо-дроид', 1: 'Мини-дракон' },
+      Mythic: { 0: 'Ховер-диск', 1: 'Ховерборд' },
+      Heroic: { 0: 'Боевой слон', 1: 'Железный раптор' },
+      Infinite: { 0: 'Небесный трон', 1: 'Череп-медведь' },
+      Eternal: { 0: 'Призрачный скакун', 1: 'Нефритовый змей' }
+    };
+    const PET_TYPE_META = {
+      Damage: 'Атака · 3:1',
+      Balanced: 'Баланс · 2:2',
+      Health: 'Здоровье · 1:3'
+    };
     const STAT_NAMES = {
       MeleeDamageMulti: 'Урон ближнего боя', DamageMulti: 'Урон', LifeSteal: 'Вампиризм',
       AttackSpeed: 'Скорость атаки', DoubleDamageChance: 'Двойной шанс', HealthMulti: 'Здоровье',
@@ -46,6 +78,10 @@
       AttackRange: 'Дальность атаки', ReflectChance: 'Шанс отражения',
       CriticalDamageReduction: 'Снижение крит. урона', NthAttackDamageMulti: 'Урон каждой 5-й атаки'
     };
+    const SCALING_STATS = new Set([
+      'MeleeDamageMulti', 'RangedDamageMulti', 'DamageMulti', 'AttackSpeed',
+      'CriticalChance', 'CriticalMulti', 'DoubleDamageChance', 'LifeSteal', 'SkillCooldownMulti'
+    ]);
     const SKILL_NAMES = {
       Meat: 'Мясо (Хил)', Morale: 'Мораль (Бафф)', Arrows: 'Стрелы', Shuriken: 'Сюрикены',
       Shout: 'Крик', Meteorite: 'Метеорит', Berserk: 'Берсерк (Бафф)', Stampede: 'Табун',
@@ -72,11 +108,22 @@
 
     const fmt = (n, d = 1) => Number(n).toLocaleString('ru-RU', { maximumFractionDigits: d });
     const fmtInt = n => Math.round(n).toLocaleString('ru-RU');
+    const fmtTime = ts => new Date(ts).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
     const fmtDeltaPct = (a, b) => {
       if (!a) return '';
       const pct = ((b - a) / a) * 100;
       return ' (' + (pct >= 0 ? '+' : '') + fmt(pct, 1) + '%)';
     };
+
+    function petDisplayLabel(rarity, id, type) {
+      const name = PET_NAMES_RU[rarity]?.[id] || `Питомец #${id + 1}`;
+      const meta = PET_TYPE_META[type] || type || '';
+      return meta ? `${name} (${meta})` : name;
+    }
+    function mountDisplayName(rarity, id) {
+      return MOUNT_NAMES_RU[rarity]?.[id] || `Маунт #${id + 1}`;
+    }
+    window.ForgeNames = { petLabel: petDisplayLabel, mountName: mountDisplayName, PET_NAMES_RU, MOUNT_NAMES_RU };
 
     let libs = null;
     let state = null;
@@ -115,6 +162,44 @@
           r.onerror = () => rej(r.error);
         });
       } catch {}
+    }
+
+    function ensureV422Ui() {
+      if (!$('gistRemoteBanner')) {
+        const anchor = $('updateBanner') || $('rebuildBanner') || document.querySelector('.top');
+        if (anchor) {
+          const div = document.createElement('div');
+          div.id = 'gistRemoteBanner';
+          div.className = 'banner';
+          div.hidden = true;
+          div.innerHTML =
+            '<b id="gistRemoteMsg">☁ В Gist найден более свежий профиль</b>' +
+            '<div class="actions" style="margin-top:8px">' +
+            '<button id="gistBannerPullBtn" type="button" class="mini">⬇ Загрузить свежий</button>' +
+            '<button id="gistBannerHideBtn" type="button" class="secondary mini">Скрыть</button>' +
+            '</div>';
+          anchor.insertAdjacentElement('afterend', div);
+        }
+      }
+      if (!$('priorityMode')) {
+        const mb = document.querySelector('.modebar');
+        if (mb) {
+          const lbl = document.createElement('label');
+          lbl.innerHTML = 'Приоритет вердикта <select id="priorityMode">' +
+            '<option value="campaign">Кампания → Данжи</option>' +
+            '<option value="balanced">Равноценно (50/50)</option>' +
+            '<option value="dungeons">Фарм данжей → Кампания</option>' +
+            '</select>';
+          mb.appendChild(lbl);
+        }
+      }
+      if (!$('longTermWarn') && $('reason')) {
+        const w = document.createElement('div');
+        w.id = 'longTermWarn';
+        w.className = 'lt-warn';
+        w.hidden = true;
+        $('reason').insertAdjacentElement('afterend', w);
+      }
     }
 
     function resetWorkers() {
@@ -280,17 +365,16 @@
     }
 
     function petModelsForRarity(rarity) {
-      const typeRu = { Damage: 'Атака', Health: 'Здоровье', Balanced: 'Баланс' };
       const out = [];
       for (const [k, v] of Object.entries(libs.petLibrary || {})) {
         const m = k.match(/'Rarity': '([^']+)', 'Id': (\d+)/);
         if (m && m[1] === rarity) {
-          const t = typeRu[v.Type] || v.Type || '';
-          out.push([Number(m[2]), `Питомец #${Number(m[2]) + 1}${t ? ' (' + t + ')' : ''}`]);
+          const pid = Number(m[2]);
+          out.push([pid, petDisplayLabel(rarity, pid, v.Type)]);
         }
       }
       out.sort((a, b) => a[0] - b[0]);
-      return out.length ? out : [[0, 'Питомец #1']];
+      return out.length ? out : [[0, petDisplayLabel(rarity, 0, '')]];
     }
 
     function maxLevelInUpgrade(upgradeLib, rarity) {
@@ -308,7 +392,7 @@
     function petShortLabel(pet, idxLabel) {
       const rName = RARITY_RU[pet.rarity] || pet.rarity;
       const pid = Number(pet.id) || 0;
-      const mLabel = petModelsForRarity(pet.rarity).find(([i]) => i === pid)?.[1] || `Питомец #${pid + 1}`;
+      const mLabel = petModelsForRarity(pet.rarity).find(([i]) => i === pid)?.[1] || petDisplayLabel(pet.rarity, pid, '');
       return `${idxLabel ? idxLabel + ' · ' : ''}${rName} · ${mLabel} · ур. ${pet.level} · ${formatItemSubs(pet)}`;
     }
 
@@ -322,21 +406,24 @@
       $(id).replaceChildren(...entries.map(([value, label]) => new Option(label, value)));
     }
 
-    function persistState() {
-      state.updatedAt = Date.now();
+    function persistState(opts = {}) {
+      const dirty = opts.dirty !== false;
+      const now = Date.now();
+      state.updatedAt = now;
+      if (dirty) state.profileUpdatedAt = now;
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
       refreshHeader();
       renderHistory();
       renderAnalyticsStatic();
-      if (window.ForgeProfileEditor?.refresh) window.ForgeProfileEditor.refresh();
+      if (window.ForgeProfileEditor?.refresh) window.ForgeProfileEditor.refresh({ dirty });
     }
 
     function pushHistoryEntry(entry) {
       state.historyLog = [
-        { time: new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }), ...entry },
+        { time: fmtTime(Date.now()), ...entry },
         ...(state.historyLog || [])
       ].slice(0, 15);
-      persistState();
+      persistState({ dirty: false });
     }
 
     function refreshHeader() {
@@ -367,6 +454,7 @@
       $('dropPetRoll1box').hidden = !$('dropPetStat1').value;
       $('dropPetRoll2box').hidden = !$('dropPetStat2').value;
       $('clearStat2Btn').hidden = !$('stat2').value;
+      if ($('priorityMode')) $('priorityMode').value = state.priorityMode || 'campaign';
     }
 
     function updateModels() {
@@ -380,11 +468,12 @@
         const rarity = $('mountRarity').value;
         const rows = mountRowsForRarity(rarity);
         const allSame = rows.every(r => r.rad === rows[0].rad && r.off === rows[0].off);
-        options('mountModel', rows.map(r => [r.id, `Маунт #${r.id + 1}${r.rad ? ' · радиус ' + fmt(r.rad, 2) : ''}`]));
+        options('mountModel', rows.map(r => [r.id, `${mountDisplayName(rarity, r.id)}${r.rad ? ' · радиус ' + fmt(r.rad, 2) : ''}`]));
         $('mountModelBox').hidden = allSame;
         $('mountUniformNote').hidden = !allSame;
         if (allSame && rows[0].rad) {
-          $('mountUniformNote').textContent = `У всех маунтов этой редкости одинаковый радиус (${fmt(rows[0].rad, 2)}) — модель выбирать не нужно.`;
+          const names = rows.map(r => mountDisplayName(rarity, r.id)).join(' / ');
+          $('mountUniformNote').textContent = `${names}: одинаковые хитбокс и статы (радиус ${fmt(rows[0].rad, 2)}) — модель выбирать не нужно.`;
         }
       }
     }
@@ -408,7 +497,7 @@
       $('droppedPetsList').querySelectorAll('.delpet').forEach(btn => {
         btn.onclick = () => {
           state.droppedPets.splice(Number(btn.dataset.i), 1);
-          persistState();
+          persistState({ dirty: true });
           renderDroppedPetsBox();
           syncFormToTarget();
           hide();
@@ -486,7 +575,8 @@
         if ([...$('mountModel').options].some(o => Number(o.value) === m.id)) $('mountModel').value = String(m.id);
         const maxLvl = maxLevelInUpgrade(libs.mountUpgradeLibrary, $('mountRarity').value);
         $('level').max = String(maxLvl);
-        $('current').textContent = `Надет маунт · ${RARITY_RU[m.rarity] || m.rarity} · ур. ${m.level} (макс. ${maxLvl}) · ${formatItemSubs(m)}`;
+        const mName = mountDisplayName(m.rarity, Number(m.id) || 0);
+        $('current').textContent = `Надет маунт · ${RARITY_RU[m.rarity] || m.rarity} · ${mName} · ур. ${m.level} (макс. ${maxLvl}) · ${formatItemSubs(m)}`;
       } else if (kind === 'pets') {
         const active = state.profile.pets?.active || [];
         const maxLvl = maxLevelInUpgrade(libs.petUpgradeLibrary, $('dropPetRarity').value);
@@ -495,7 +585,7 @@
         renderActivePetsBox();
         renderDroppedPetsBox();
         const summary = active.length
-          ? active.map((p, i) => `#${i + 1}: ${RARITY_RU[p.rarity] || p.rarity} ур.${p.level}`).join(' · ')
+          ? active.map((p, i) => `#${i + 1}: ${PET_NAMES_RU[p.rarity]?.[Number(p.id) || 0] || (RARITY_RU[p.rarity] || p.rarity)} ур.${p.level}`).join(' · ')
           : 'нет активных';
         $('current').textContent = `Текущая тройка (${summary}) · на скамейке: ${(state.droppedPets || []).length}`;
       } else if (kind === 'skills') {
@@ -505,14 +595,15 @@
       $('undo').hidden = historyStack.length === 0;
     }
 
-    function pairedStats(arr) {
+    function pairedStats(arr, minDelta = 0) {
       const n = arr.length;
       const mean = arr.reduce((a, b) => a + b, 0) / n;
       const variance = arr.reduce((s, x) => s + (x - mean) ** 2, 0) / (n * (n - 1));
       const se = Math.sqrt(variance);
       const band = 2.1315 * se;
       const eps = 1e-10;
-      return { mean, se, band, up: mean > band + eps, down: mean < -band - eps };
+      const thr = Math.max(band + eps, minDelta);
+      return { mean, se, band, up: mean > thr, down: mean < -thr };
     }
 
     function sameOrBetterSubstats(oldList, newList) {
@@ -530,6 +621,29 @@
       }
       for (const [k, v] of b) if (!a.has(k) && v > 1e-9) strictlyBetter = true;
       return { ok: true, strictlyBetter };
+    }
+
+    function checkLongTermRisk(oldItem, newItem) {
+      if (!oldItem || !newItem) return '';
+      if (!(newItem.age > oldItem.age && newItem.level <= 45 && (oldItem.level - newItem.level) >= 15)) return '';
+      const sumMap = list => {
+        const m = new Map();
+        for (const s of (list || [])) m.set(s.statId, (m.get(s.statId) || 0) + Number(s.value || 0));
+        return m;
+      };
+      const oldM = sumMap(oldItem.secondaryStats);
+      const newM = sumMap(newItem.secondaryStats);
+      const lost = [];
+      for (const [k, v] of oldM) {
+        if (!SCALING_STATS.has(k)) continue;
+        const maxPct = (libs.secondaryStatLibrary?.[k]?.UpperRange || 0.2) * 100;
+        const nv = newM.get(k) || 0;
+        if (v >= maxPct * 0.45 && nv < v * 0.5) {
+          lost.push(`+${fmt(v, 1)}% «${STAT_NAMES[k] || k}»`);
+        }
+      }
+      if (!lost.length) return '';
+      return `Новая вещь выигрывает сейчас за счёт базы следующей эпохи при низком уровне (ур. ${newItem.level} против ур. ${oldItem.level}), но ты отдаёшь сильный масштабируемый сабстат (${lost.join(', ')}). Когда выпадут вещи новой эпохи высокого уровня, старый ролл раскрылся бы лучше — надевай, только если нужен толчок прямо сейчас и новая эпоха уже падает стабильно.`;
     }
 
     async function runPairedBlocks(before, after, p, q, activeFights, nBlocks, blockSize, onStep) {
@@ -562,15 +676,114 @@
         w1 * (c1.useProg ? c1.progDiffs[b] : c1.winDiffs[b]) +
         w2 * (c2.useProg ? c2.progDiffs[b] : c2.winDiffs[b])
       );
-      const camp = pairedStats(campBlocks);
+      const camp = pairedStats(campBlocks, CAMP_MIN_DELTA);
+      const primaryCamp = pairedStats(primaryFight.useProg ? primaryFight.progDiffs : primaryFight.winDiffs, CAMP_MIN_DELTA);
       const dItems = fightMetrics.filter(m => m.role === 'dungeon');
       const dActive = dItems.filter(m => !(m.winsA === totalRuns && m.winsB === totalRuns));
       const dPool = dActive.length ? dActive : dItems;
       const dBlocks = Array.from({ length: nBlocks }, (_, b) =>
         dPool.reduce((s, m) => s + (m.useProg ? m.progDiffs[b] : m.winDiffs[b]), 0) / (dPool.length || 1)
       );
-      const dungeons = pairedStats(dBlocks);
-      return { c1, c2, campMaxed, primaryFight, camp, dungeons };
+      const dungeons = pairedStats(dBlocks, DUNG_MIN_DELTA);
+      const dMaxed = dItems.length > 0 && dActive.length === 0;
+      const balBlocks = Array.from({ length: nBlocks }, (_, b) => 0.5 * campBlocks[b] + 0.5 * dBlocks[b]);
+      const balanced = pairedStats(balBlocks, BAL_MIN_DELTA);
+      return { c1, c2, campMaxed, dMaxed, primaryFight, primaryCamp, camp, dungeons, balanced };
+    }
+
+    function decideVerdict({ summary, direct, mode }) {
+      const { c1, c2, campMaxed, dMaxed, primaryFight, primaryCamp, camp, dungeons, balanced } = summary;
+      const breakthrough = primaryFight.winsA === 0 && primaryFight.winsB >= 2;
+      const lostBreakthrough = primaryFight.winsA >= 2 && primaryFight.winsB === 0;
+      const primaryWorse = primaryCamp.down || lostBreakthrough;
+      const primaryCleanWin = primaryCamp.up && !(primaryFight === c1 && c2.worse);
+      const campDeltaStr = (camp.mean >= 0 ? '+' : '') + fmt(100 * camp.mean, 1) + ' п. п.';
+      const dungDeltaStr = (dungeons.mean >= 0 ? '+' : '') + fmt(100 * dungeons.mean, 1) + ' п. п.';
+      const balDeltaStr = (balanced.mean >= 0 ? '+' : '') + fmt(100 * balanced.mean, 1) + ' п. п.';
+
+      if (mode === 'dungeons') {
+        if (dMaxed && campMaxed) {
+          return direct
+            ? { status: 'keep', title: 'Надеть', reason: 'И данжи, и кампания уже на 100%, но новый вариант строго сильнее текущего.' }
+            : { status: 'warn', title: 'Обнови этапы (100%)', reason: 'Все этапы уже проходятся на 100% — нажми «Найти новые этапы» или сдвинь этапы кнопками +1.' };
+        }
+        if (dungeons.up) {
+          return { status: 'keep', title: 'Надеть', reason: `Приоритет данжей: подземелья уверенно выросли (${dungDeltaStr}).` + (camp.down ? ` Кампания: ${campDeltaStr}.` : '') };
+        }
+        if (dungeons.down) {
+          return { status: 'sell', title: 'Продать', reason: `Приоритет данжей: подземелья просели (${dungDeltaStr}).` + (camp.up ? ' Прирост кампании не перекрывает просадку данжей.' : '') };
+        }
+        if (!campMaxed) {
+          if (primaryWorse || camp.down) return { status: 'sell', title: 'Продать', reason: `В данжах разницы нет, но кампания просела (${campDeltaStr}).` };
+          if (camp.up || primaryCleanWin || breakthrough) return { status: 'keep', title: 'Надеть', reason: `В данжах разницы нет, но кампания выросла (${campDeltaStr}).` };
+        }
+        return direct
+          ? { status: 'keep', title: 'Надеть', reason: 'Бои в пределах порога, но новый вариант напрямую улучшает текущий без потерь.' }
+          : { status: 'sell', title: 'Продать', reason: 'Значимого прироста ни в данжах, ни в кампании нет.' };
+      }
+
+      if (mode === 'balanced') {
+        if (campMaxed && dMaxed) {
+          return direct
+            ? { status: 'keep', title: 'Надеть', reason: 'Все этапы на 100%, но новый вариант строго сильнее текущего.' }
+            : { status: 'warn', title: 'Обнови этапы (100%)', reason: 'Все этапы уже на 100% — нажми «Найти новые этапы» и проверь снова.' };
+        }
+        if (balanced.up) {
+          return { status: 'keep', title: 'Надеть', reason: `Режим 50/50: суммарный прирост ${balDeltaStr} (кампания ${campDeltaStr}, данжи ${dungDeltaStr}).` };
+        }
+        if (balanced.down) {
+          return { status: 'sell', title: 'Продать', reason: `Режим 50/50: суммарная просадка ${balDeltaStr} (кампания ${campDeltaStr}, данжи ${dungDeltaStr}).` };
+        }
+        if (breakthrough && !dungeons.down) {
+          return { status: 'keep', title: 'Надеть', reason: `Пробит 0% на «${primaryFight.label}» (${primaryFight.winsB}/512 побед) без просадки данжей.` };
+        }
+        if (lostBreakthrough && !dungeons.up) {
+          return { status: 'sell', title: 'Продать', reason: `Теряется проход на «${primaryFight.label}» (${primaryFight.winsA}/512 → 0/512).` };
+        }
+        return direct
+          ? { status: 'keep', title: 'Надеть', reason: 'Баланс 50/50 в пределах порога, но новый вариант напрямую лучше без потерь.' }
+          : { status: 'sell', title: 'Продать', reason: `Режим 50/50: значимого перевеса нет (кампания ${campDeltaStr}, данжи ${dungDeltaStr}).` };
+      }
+
+      // Default: campaign -> dungeons (с порогом 0.5 п. п.)
+      if (campMaxed) {
+        if (direct) return { status: 'keep', title: 'Надеть', reason: 'Оба этапа кампании уже проходятся на 100%, но новый вариант строго сильнее текущего.' };
+        return { status: 'warn', title: 'Обнови этапы кампании (100%)', reason: 'Обе сборки уже выигрывают 100% на обоих этапах кампании — симуляция не видит разницы. Нажми «Найти новые этапы» ниже и проверь снова.' };
+      }
+      if (primaryWorse) {
+        const why = lostBreakthrough ? `теряется проход (${primaryFight.winsA}/512 → 0/512)` : primaryFight.deltaText;
+        return {
+          status: 'sell', title: 'Продать',
+          reason: `На этапе «${primaryFight.label}» новый вариант слабее (${why}).` + (dungeons.up ? ' Прирост в данжах не перекрывает просадку кампании.' : '')
+        };
+      }
+      if (camp.up || primaryCleanWin) {
+        return {
+          status: 'keep', title: 'Надеть',
+          reason: breakthrough
+            ? `Кампания уверенно усиливается (${campDeltaStr}), плюс пробит 0% на «${primaryFight.label}» (${primaryFight.winsB}/512 побед).`
+            : `Уверенный рост в кампании (${campDeltaStr}).`
+        };
+      }
+      if (camp.down) {
+        return {
+          status: 'sell', title: 'Продать',
+          reason: `В сумме по этапам кампании текущий вариант сильнее (${campDeltaStr}).` + (dungeons.up ? ' Прирост в данжах не перекрывает просадку кампании.' : '')
+        };
+      }
+      if (breakthrough) {
+        return { status: 'keep', title: 'Надеть', reason: `На этапе «${primaryFight.label}» пробит 0% (${primaryFight.winsB}/512 побед) без просадки по урону.` };
+      }
+      if (dungeons.up) {
+        return { status: 'keep', title: 'Надеть', reason: `В кампании значимой разницы нет (${campDeltaStr}), но подземелья уверенно выросли (${dungDeltaStr}).` };
+      }
+      if (dungeons.down) {
+        return { status: 'sell', title: 'Продать', reason: `В кампании значимого прироста нет (${campDeltaStr}), а подземелья просели (${dungDeltaStr}).` };
+      }
+      if (direct) {
+        return { status: 'keep', title: 'Надеть', reason: 'Бои в пределах погрешности, но новый вариант напрямую улучшает текущий без потерь.' };
+      }
+      return { status: 'sell', title: 'Продать', reason: 'Значимого прироста (≥ 0,5 п. п.) ни в кампании, ни в подземельях нет. Оставь текущий вариант.' };
     }
 
     async function evaluatePair(p, q, target, onStep) {
@@ -593,8 +806,8 @@
         }
       }
       const fightMetrics = perFight.map(rec => {
-        const winSt = pairedStats(rec.winDiffs);
-        const progSt = pairedStats(rec.progDiffs);
+        const winSt = pairedStats(rec.winDiffs, ROW_MIN_DELTA);
+        const progSt = pairedStats(rec.progDiffs, ROW_MIN_DELTA);
         const maxWins = Math.max(rec.winsA, rec.winsB);
         const useProg = (rec.winsA === 0 && rec.winsB === 0) || (maxWins <= 5 && !winSt.up && !winSt.down);
         const active = useProg ? progSt : winSt;
@@ -610,9 +823,9 @@
         };
       });
 
-      const { c1, c2, campMaxed, primaryFight, camp, dungeons } = summarizeMetrics(fightMetrics, nBlocks, totalRuns);
+      const summary = summarizeMetrics(fightMetrics, nBlocks, totalRuns);
       fightMetrics.forEach(m => {
-        if (m === primaryFight) m.roleTag = 'главный';
+        if (m === summary.primaryFight) m.roleTag = 'главный';
         else if (m.role === 'campaign' || m.role === 'primary') m.roleTag = 'след.';
         else m.roleTag = 'данж';
       });
@@ -652,54 +865,52 @@
         }
       }
 
-      const breakthrough = primaryFight.winsA === 0 && primaryFight.winsB >= 2;
-      const lostBreakthrough = primaryFight.winsA >= 2 && primaryFight.winsB === 0;
-      const primaryWorse = primaryFight.worse || lostBreakthrough;
-      const primaryCleanWin = primaryFight.better && !(primaryFight === c1 && c2.worse);
-      const campDeltaStr = (camp.mean >= 0 ? '+' : '') + fmt(100 * camp.mean, 1) + ' п. п.';
-      const dungDeltaStr = (dungeons.mean >= 0 ? '+' : '') + fmt(100 * dungeons.mean, 1) + ' п. п.';
+      const mode = state.priorityMode || 'campaign';
+      const dec = decideVerdict({ summary, direct, mode });
+      const longTermWarning = (target.kind === 'item' && dec.status === 'keep')
+        ? checkLongTermRisk(p.items?.[target.slot], q.items?.[target.slot])
+        : '';
 
-      let status, title, reason;
-      if (campMaxed) {
-        if (direct) {
-          status = 'keep'; title = 'Надеть';
-          reason = 'Оба этапа кампании уже проходятся на 100%, но новый вариант строго сильнее текущего.';
-        } else {
-          status = 'warn'; title = 'Обнови этапы кампании (100%)';
-          reason = 'Обе сборки уже выигрывают 100% на обоих этапах кампании — симуляция не видит разницы. Нажми «Найти новые этапы» ниже и проверь снова.';
+      return {
+        status: dec.status, title: dec.title, reason: dec.reason + styleWarning, longTermWarning,
+        fightMetrics, camp: summary.camp, dungeons: summary.dungeons, balanced: summary.balanced, before, after
+      };
+    }
+
+    function nextFightStage(f) {
+      if (f.type === 'main') {
+        const cands = [
+          { ...f, stage: f.stage + 1 },
+          { ...f, tier: f.tier + 1, stage: 1 },
+          { ...f, diff: (f.diff || 0) + 1, tier: 1, stage: 1 }
+        ];
+        const maxDiff = libs.mainBattleConfig?.DifficultyScaling?.length || 3;
+        for (const c of cands) {
+          if (c.diff < maxDiff && validateFightRow(c)) return c;
         }
-      } else if (primaryWorse) {
-        const why = lostBreakthrough ? `теряется проход (${primaryFight.winsA}/512 → 0/512)` : primaryFight.deltaText;
-        status = 'sell'; title = 'Продать';
-        reason = `На этапе «${primaryFight.label}» новый вариант слабее (${why}).` +
-          (dungeons.up ? ' Прирост в данжах не перекрывает просадку кампании.' : '');
-      } else if (camp.up || primaryCleanWin) {
-        status = 'keep'; title = 'Надеть';
-        reason = breakthrough
-          ? `Кампания уверенно усиливается (${campDeltaStr}), плюс пробит 0% на «${primaryFight.label}» (${primaryFight.winsB}/512 побед).`
-          : `Уверенный рост в кампании (${campDeltaStr}).`;
-      } else if (camp.down) {
-        status = 'sell'; title = 'Продать';
-        reason = `В сумме по этапам кампании текущий вариант сильнее (${campDeltaStr}).` +
-          (dungeons.up ? ' Прирост в данжах не перекрывает просадку кампании.' : '');
-      } else if (breakthrough) {
-        status = 'keep'; title = 'Надеть';
-        reason = `На этапе «${primaryFight.label}» пробит 0% (${primaryFight.winsB}/512 побед) без просадки по урону.`;
-      } else if (dungeons.up) {
-        status = 'keep'; title = 'Надеть';
-        reason = `В кампании разницы нет, но подземелья уверенно выросли (${dungDeltaStr}).`;
-      } else if (dungeons.down) {
-        status = 'sell'; title = 'Продать';
-        reason = `В кампании прироста нет, а подземелья просели (${dungDeltaStr}).`;
-      } else if (direct) {
-        status = 'keep'; title = 'Надеть';
-        reason = 'Бои в пределах погрешности, но новый вариант напрямую улучшает текущий без потерь.';
-      } else {
-        status = 'sell'; title = 'Продать';
-        reason = 'Уверенного прироста ни в кампании, ни в подземельях нет. Оставь текущий вариант.';
+        return null;
       }
+      const nextLvl = (f.tier - 1) * 10 + (f.stage - 1) + 1;
+      const cand = { ...f, tier: Math.floor(nextLvl / 10) + 1, stage: (nextLvl % 10) + 1 };
+      return validateFightRow(cand) ? cand : null;
+    }
 
-      return { status, title, reason: reason + styleWarning, fightMetrics, camp, dungeons, before, after };
+    function bindStageBumpButtons() {
+      $('table').querySelectorAll('.stage-bump').forEach(btn => {
+        btn.onclick = () => {
+          const key = btn.dataset.key;
+          const idx = state.fights.findIndex(f => f.key === key);
+          if (idx < 0) return;
+          const next = nextFightStage(state.fights[idx]);
+          if (!next) return;
+          state.fights[idx] = next;
+          renderFightsSettings();
+          persistState({ dirty: true });
+          btn.textContent = `✓ → ${next.tier}-${next.stage}`;
+          btn.disabled = true;
+          $('stagesStatus').textContent = `Этап «${next.title}» сдвинут до ${fightLabel(next)}.`;
+        };
+      });
     }
 
     function combinationsOfK(items, maxK) {
@@ -731,6 +942,7 @@
       $('table').textContent = '';
       $('diff').textContent = '';
       $('statsbox').textContent = '';
+      if ($('longTermWarn')) $('longTermWarn').hidden = true;
       $('apply').hidden = true;
       $('inlineAutoStages').hidden = true;
       candidateProfile = null;
@@ -738,6 +950,7 @@
       const controls = [...$('form').elements, $('reset'), $('undo'), $('autoStagesBtn'), $('addDropPetBtn'), $('runPetsOptBtn'), $('runSkillsOptBtn')];
       controls.forEach(x => { if (x) x.disabled = true; });
       const t0 = performance.now();
+      const mode = state.priorityMode || 'campaign';
 
       try {
         const fastTasks = combos.map(c => ({ cmd: 'fastCombo', profile: c.qSim, fights: activeFights, probe: 24 }));
@@ -784,8 +997,8 @@
             }
           }
           const fightMetrics = perFight.map(rec => {
-            const winSt = pairedStats(rec.winDiffs);
-            const progSt = pairedStats(rec.progDiffs);
+            const winSt = pairedStats(rec.winDiffs, ROW_MIN_DELTA);
+            const progSt = pairedStats(rec.progDiffs, ROW_MIN_DELTA);
             const maxWins = Math.max(rec.winsA, rec.winsB);
             const useProg = (rec.winsA === 0 && rec.winsB === 0) || (maxWins <= 5 && !winSt.up && !winSt.down);
             const st = useProg ? progSt : winSt;
@@ -796,20 +1009,19 @@
               deltaPp: 100 * st.mean
             };
           });
-          const { c1, c2, campMaxed, primaryFight, camp, dungeons } = summarizeMetrics(fightMetrics, nBlocks, totalRuns);
-          const breakthrough = primaryFight.winsA === 0 && primaryFight.winsB >= 2;
-          const lostBreakthrough = primaryFight.winsA >= 2 && primaryFight.winsB === 0;
-          const primaryWorse = primaryFight.worse || lostBreakthrough;
-          const primaryCleanWin = primaryFight.better && !(primaryFight === c1 && c2.worse);
-          const beatsCurrent = !campMaxed && !primaryWorse && (camp.up || primaryCleanWin || breakthrough || (!camp.down && dungeons.up));
-          evaluated.push({ ...cont, after, fightMetrics, camp, dungeons, beatsCurrent, campMaxed, primaryWorse });
+          const summary = summarizeMetrics(fightMetrics, nBlocks, totalRuns);
+          const dec = decideVerdict({ summary, direct: false, mode });
+          const beatsCurrent = dec.status === 'keep';
+          evaluated.push({ ...cont, after, fightMetrics, ...summary, beatsCurrent, dec });
         }
 
         evaluated.sort((a, b) =>
           (Number(b.beatsCurrent) - Number(a.beatsCurrent)) ||
-          (Number(a.primaryWorse) - Number(b.primaryWorse)) ||
-          (b.camp.mean - a.camp.mean) ||
-          (b.dungeons.mean - a.dungeons.mean) ||
+          (mode === 'dungeons'
+            ? (b.dungeons.mean - a.dungeons.mean) || (b.camp.mean - a.camp.mean)
+            : (mode === 'balanced'
+              ? (b.balanced.mean - a.balanced.mean)
+              : (b.camp.mean - a.camp.mean) || (b.dungeons.mean - a.dungeons.mean))) ||
           (b.after.realTotalDps - a.after.realTotalDps)
         );
 
@@ -818,12 +1030,12 @@
         const campStr = (best.camp.mean >= 0 ? '+' : '') + fmt(100 * best.camp.mean, 1) + ' п. п.';
 
         if (!best.beatsCurrent) {
-          panel.dataset.status = best.campMaxed ? 'warn' : 'sell';
-          $('verdict').textContent = best.campMaxed ? 'Обнови этапы кампании (100%)' : 'Оставить текущий состав';
-          $('reason').textContent = (best.campMaxed
-            ? 'Оба этапа кампании уже проходятся на 100%. Нажми «Найти новые этапы» ниже и проверь снова.'
-            : 'Ни одна новая комбинация не даёт уверенного прироста в кампании.') + lvlNote;
-          $('inlineAutoStages').hidden = !best.campMaxed;
+          panel.dataset.status = best.dec.status === 'warn' ? 'warn' : 'sell';
+          $('verdict').textContent = best.dec.status === 'warn' ? best.dec.title : 'Оставить текущий состав';
+          $('reason').textContent = (best.dec.status === 'warn'
+            ? best.dec.reason
+            : 'Ни одна новая комбинация не даёт значимого прироста (≥ 0,5 п. п.).') + lvlNote;
+          $('inlineAutoStages').hidden = best.dec.status !== 'warn';
         } else {
           panel.dataset.status = 'keep';
           $('verdict').textContent = 'Найдена связка сильнее';
@@ -840,10 +1052,13 @@
             : (wr < 100 ? `${fmt(wr, 1)}%<br><small>HP ${fmt(pr, 1)}%</small>` : '100%');
           const dText = (m.deltaPp >= 0 ? '+' : '') + fmt(m.deltaPp, 1) + (m.useProg ? ' п. п. HP' : ' п. п.');
           const cls = m.better ? 'pos' : m.worse ? 'neg' : 'neu';
-          return `<tr><td>${m.label}</td><td>${cell(m.winRateA, m.progA, m.winsA === 0)}</td><td>${cell(m.winRateB, m.progB, m.winsB === 0)}</td><td class="${cls}">${dText}</td></tr>`;
+          const bump = (m.winRateA === 100 && m.winRateB === 100 && nextFightStage(m))
+            ? ` <button type="button" class="secondary mini stage-bump" data-key="${escHtml(m.key)}">+1 этап</button>` : '';
+          return `<tr><td>${m.label}${bump}</td><td>${cell(m.winRateA, m.progA, m.winsA === 0)}</td><td>${cell(m.winRateB, m.progB, m.winsB === 0)}</td><td class="${cls}">${dText}</td></tr>`;
         }).join('');
 
         $('table').innerHTML = buildHeaderHtml(best) + '<tr><th>Бой</th><th>Сейчас</th><th>Лучшая связка</th><th>Сдвиг</th></tr>' + rowsHtml;
+        bindStageBumpButtons();
         $('diff').textContent = `Проверено связок: ${combos.length} (полный тест топ-${contenders.length}) · Кампания: ${campStr} · ${sec} с`;
         $('statsbox').innerHTML =
           `<span>Урон: <b>${fmtInt(before.totalDamage)} → ${fmtInt(best.after.totalDamage)}</b>${fmtDeltaPct(before.totalDamage, best.after.totalDamage)}</span>` +
@@ -917,7 +1132,7 @@
             const p = eqTargetLvl ? { ...x.pet, level: Math.max(Number(x.pet.level) || 1, eqTargetLvl) } : x.pet;
             return `<li><b>Слот #${idx + 1}</b> [${escHtml(x.tag)}]: ${escHtml(petShortLabel(p))}</li>`;
           }).join('');
-          return `<tr><td colspan="4" style="text-align:left;background:#f7f8f5"><b>Состав лучшей тройки:</b><ul style="margin:4px 0 0 18px;padding:0">${list}</ul></td></tr>`;
+          return `<tr><td colspan="4" style="text-align:left;background:var(--subcard)"><b>Состав лучшей тройки:</b><ul style="margin:4px 0 0 18px;padding:0">${list}</ul></td></tr>`;
         }
       });
     }
@@ -968,7 +1183,7 @@
         buildHeaderHtml: best => {
           const list = best.trio.map((s, i) => `<li><b>Слот #${i + 1}:</b> ${escHtml(SKILL_NAMES[s.id] || s.id)} · ур. ${s.level}</li>`).join('');
           const fText = best.fairy ? `${best.fairy} ур. ${best.fairyLvl} (${FAIRY_INFO[best.fairy] || ''})` : 'Без феи';
-          return `<tr><td colspan="4" style="text-align:left;background:#f7f8f5"><b>Лучшая связка:</b><ul style="margin:4px 0 0 18px;padding:0">${list}<li><b>Фея:</b> ${escHtml(fText)}</li></ul></td></tr>`;
+          return `<tr><td colspan="4" style="text-align:left;background:var(--subcard)"><b>Лучшая связка:</b><ul style="margin:4px 0 0 18px;padding:0">${list}<li><b>Фея:</b> ${escHtml(fText)}</li></ul></td></tr>`;
         }
       });
     }
@@ -1057,7 +1272,7 @@
 
         const tasks = testKeys.map(k => {
           const upper = (libs.secondaryStatLibrary[k].UpperRange || 0.2) * 100;
-          const rollPct = Math.round(upper * 5) / 10; // 50% от макс. ролла
+          const rollPct = Math.round(upper * 5) / 10;
           const q = structuredClone(state.profile);
           const w = q.items.Weapon;
           w.secondaryStats = [...(w.secondaryStats || []), { statId: k, value: rollPct }];
@@ -1206,7 +1421,7 @@
           { ...state.fights[5], ...pot }
         ];
         renderFightsSettings();
-        persistState();
+        persistState({ dirty: true });
         hide();
         statusEl.textContent = `Найдены рабочие этапы: ${state.fights.map(fightLabel).join(' · ')}`;
       } catch (err) {
@@ -1316,7 +1531,7 @@
         refreshDropdowns();
         syncFormToTarget();
         checkEngineHealth();
-        persistState();
+        persistState({ dirty: true });
         hide();
         log.textContent = `✓ База обновлена до ${latest} (${updatedCount} таблиц) и сохранена в память устройства.` +
           (breakingReasons.length ? ` ⚠️ Обнаружены изменения механик (${breakingReasons.join(', ')}).` : '');
@@ -1330,20 +1545,90 @@
     function loadGistCfg() {
       try { return JSON.parse(localStorage.getItem(GIST_KEY) || '{}'); } catch { return {}; }
     }
-    function saveGistCfg() {
+    function saveGistCfg(patch = {}) {
       try {
+        const prev = loadGistCfg();
         localStorage.setItem(GIST_KEY, JSON.stringify({
+          ...prev,
           token: $('gistToken').value.trim(),
-          gistId: $('gistId').value.trim()
+          gistId: $('gistId').value.trim(),
+          ...patch
         }));
       } catch {}
     }
-    async function syncGistPush() {
-      saveGistCfg();
-      const { token, gistId } = loadGistCfg();
-      if (!token) { $('gistStatus').textContent = 'Укажи GitHub Token (право: gist).'; return; }
-      $('gistStatus').textContent = 'Отправляю профиль в Gist...';
+
+    function showGistRemoteBanner(msg) {
+      const b = $('gistRemoteBanner');
+      if (!b) return;
+      $('gistRemoteMsg').textContent = msg;
+      b.hidden = false;
+    }
+    function hideGistRemoteBanner() {
+      const b = $('gistRemoteBanner');
+      if (b) b.hidden = true;
+    }
+
+    async function fetchGistRemote(token, gistId) {
+      const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
+        cache: 'no-store'
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const raw = data.files?.['forge-check-state.json']?.content;
+      const remote = raw ? JSON.parse(raw) : null;
+      const remoteTs = remote?.profileUpdatedAt || remote?.updatedAt || Date.parse(data.updated_at) || 0;
+      return { data, remote, remoteTs, updatedAtIso: data.updated_at || '' };
+    }
+
+    async function checkGistFreshness() {
+      const cfg = loadGistCfg();
+      if (!cfg.token || !cfg.gistId) return;
       try {
+        const { remote, remoteTs, updatedAtIso } = await fetchGistRemote(cfg.token, cfg.gistId);
+        if (!remote?.profile?.items?.Weapon) return;
+        const localTs = state.profileUpdatedAt || state.updatedAt || 0;
+        const hasSyncedTag = !!cfg.lastSyncedGistUpdatedAt;
+        const changedOnOtherDevice = hasSyncedTag && updatedAtIso && updatedAtIso !== cfg.lastSyncedGistUpdatedAt;
+        const remoteNewer = !hasSyncedTag && remoteTs > localTs + 5000;
+        if (changedOnOtherDevice || remoteNewer) {
+          const tStr = fmtTime(Date.parse(updatedAtIso) || remoteTs);
+          showGistRemoteBanner(`☁ В Gist найден более свежий профиль (от ${tStr}) — загрузи перед правками, чтобы не перезаписать прогресс.`);
+        }
+      } catch {}
+    }
+
+    async function syncGistPush(opts = {}) {
+      saveGistCfg();
+      const cfg = loadGistCfg();
+      const { token, gistId } = cfg;
+      if (!token) { $('gistStatus').textContent = 'Укажи GitHub Token (право: gist).'; return false; }
+      $('gistStatus').textContent = opts.auto ? 'Авто-проверка Gist...' : 'Проверяю и отправляю профиль в Gist...';
+      try {
+        if (gistId) {
+          const { remote, remoteTs, updatedAtIso } = await fetchGistRemote(token, gistId);
+          const localTs = state.profileUpdatedAt || state.updatedAt || 0;
+          const hasSyncedTag = !!cfg.lastSyncedGistUpdatedAt;
+          const isConflict = (hasSyncedTag && updatedAtIso && updatedAtIso !== cfg.lastSyncedGistUpdatedAt) ||
+            (!hasSyncedTag && remote?.profile?.items?.Weapon && remoteTs > localTs + 5000);
+          if (isConflict) {
+            const tStr = fmtTime(Date.parse(updatedAtIso) || remoteTs);
+            if (opts.auto) {
+              showGistRemoteBanner(`⚠ Авто-отправка остановлена: в Gist уже есть изменения с другого устройства (от ${tStr}). Сначала нажми ⬇.`);
+              $('gistStatus').className = 'neg';
+              $('gistStatus').textContent = `⚠ Авто-отправка остановлена: в Gist более свежий профиль (${tStr}).`;
+              return 'conflict';
+            }
+            const ok = confirm(`⚠ В Gist уже есть изменения с другого устройства (от ${tStr}).\n\nПерезаписать их текущим профилем? Нажми «Отмена», а затем ⬇ в шапке, чтобы сначала загрузить свежий профиль.`);
+            if (!ok) {
+              showGistRemoteBanner(`☁ В Gist ждут изменения с другого устройства (от ${tStr}).`);
+              $('gistStatus').className = 'neu';
+              $('gistStatus').textContent = 'Отправка отменена — сначала загрузи свежий профиль кнопкой ⬇.';
+              return 'cancelled';
+            }
+          }
+        }
+
         const body = {
           description: 'Forge Check Sync State',
           public: false,
@@ -1357,45 +1642,45 @@
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        if (!gistId && data.id) {
-          $('gistId').value = data.id;
-          saveGistCfg();
-        }
+        if (!gistId && data.id) $('gistId').value = data.id;
+        saveGistCfg({ lastSyncedGistUpdatedAt: data.updated_at || new Date().toISOString() });
+        hideGistRemoteBanner();
         $('gistStatus').className = 'pos';
-        $('gistStatus').textContent = `✓ Отправлено в Gist (${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}). ID: ${data.id}`;
+        $('gistStatus').textContent = `✓ Отправлено в Gist (${fmtTime(Date.now())}). ID: ${data.id}`;
+        return true;
       } catch (err) {
         $('gistStatus').className = 'neg';
         $('gistStatus').textContent = 'Ошибка отправки: ' + err.message;
+        return false;
       }
     }
+
     async function syncGistPull() {
       saveGistCfg();
       const { token, gistId } = loadGistCfg();
-      if (!token || !gistId) { $('gistStatus').textContent = 'Укажи Token и Gist ID.'; return; }
+      if (!token || !gistId) { $('gistStatus').textContent = 'Укажи Token и Gist ID.'; return false; }
       $('gistStatus').textContent = 'Загружаю из Gist...';
       try {
-        const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
-          headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
-          cache: 'no-store'
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        const raw = data.files?.['forge-check-state.json']?.content;
-        if (!raw) throw new Error('Файл forge-check-state.json не найден в Gist.');
-        const remote = JSON.parse(raw);
-        if (!remote?.profile?.items?.Weapon) throw new Error('Некорректный формат состояния.');
+        const { remote, remoteTs, updatedAtIso } = await fetchGistRemote(token, gistId);
+        if (!remote?.profile?.items?.Weapon) throw new Error('Некорректный формат состояния в Gist.');
         state = { ...state, ...remote };
+        state.profileUpdatedAt = remoteTs || Date.now();
+        saveGistCfg({ lastSyncedGistUpdatedAt: updatedAtIso || new Date().toISOString() });
+        hideGistRemoteBanner();
         window.__fmSkipAutoPush = true;
-        try { persistState(); } finally { window.__fmSkipAutoPush = false; }
+        try { persistState({ dirty: false }); } finally { window.__fmSkipAutoPush = false; }
+        if ($('priorityMode')) $('priorityMode').value = state.priorityMode || 'campaign';
         renderFightsSettings();
         syncFormToTarget();
         checkEngineHealth();
         hide();
         $('gistStatus').className = 'pos';
-        $('gistStatus').textContent = `✓ Загружено из Gist (${new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}).`;
+        $('gistStatus').textContent = `✓ Загружено из Gist (${fmtTime(Date.now())}).`;
+        return true;
       } catch (err) {
         $('gistStatus').className = 'neg';
         $('gistStatus').textContent = 'Ошибка загрузки: ' + err.message;
+        return false;
       }
     }
 
@@ -1426,12 +1711,11 @@
         state.baseProfile = structuredClone(obj);
         state.profile = structuredClone(obj);
         historyStack = [];
-        persistState();
+        persistState({ dirty: true });
         syncFormToTarget();
         checkEngineHealth();
-        const time = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
         $('importStatus').className = 'pos';
-        $('importStatus').textContent = `✓ Загружено (${sourceName || 'текст'}, ${time}): «${obj.name || 'профиль'}». ${summary}.`;
+        $('importStatus').textContent = `✓ Загружено (${sourceName || 'текст'}, ${fmtTime(Date.now())}): «${obj.name || 'профиль'}». ${summary}.`;
         $('importJson').value = '';
         hide();
       } catch (err) {
@@ -1444,6 +1728,7 @@
       $('panel').hidden = true;
       $('apply').hidden = true;
       $('inlineAutoStages').hidden = true;
+      if ($('longTermWarn')) $('longTermWarn').hidden = true;
       candidateProfile = null;
     }
 
@@ -1452,13 +1737,14 @@
       if (historyStack.length > 25) historyStack.shift();
       state.profile = next;
       candidateProfile = null;
-      persistState();
+      persistState({ dirty: true });
       syncFormToTarget();
       const panel = $('panel');
       panel.hidden = false;
       panel.dataset.status = 'info';
       $('apply').hidden = true;
       $('inlineAutoStages').hidden = true;
+      if ($('longTermWarn')) $('longTermWarn').hidden = true;
       $('verdict').textContent = msg;
       $('reason').textContent = 'Изменения автоматически сохранены в памяти приложения.';
       $('diff').textContent = '';
@@ -1476,7 +1762,7 @@
           fetch('./libs.json'),
           idbGet('custom-libs')
         ]);
-        if (!defStateRes.ok || !baseLibsRes.ok) throw new Error('Не удалось загрузить libs.json / default-state.json (открой через GitHub Pages или локальный сервер).');
+        if (!defStateRes.ok || !baseLibsRes.ok) throw new Error('Не удалось загрузить libs.json / default-state.json.');
         const defState = await defStateRes.json();
         const baseLibs = await baseLibsRes.json();
 
@@ -1489,6 +1775,7 @@
         } catch {}
         state.droppedPets = Array.isArray(state.droppedPets) ? state.droppedPets : [];
         state.historyLog = Array.isArray(state.historyLog) ? state.historyLog : [];
+        state.priorityMode = state.priorityMode || 'campaign';
 
         if (cachedLibs?.libs && cachedLibs.version && cachedLibs.version >= (state.libsVersion || '')) {
           libs = cachedLibs.libs;
@@ -1499,6 +1786,7 @@
 
         $('bootMsg').hidden = true;
         $('appRoot').hidden = false;
+        ensureV422Ui();
 
         const gistCfg = loadGistCfg();
         $('gistToken').value = gistCfg.token || '';
@@ -1517,7 +1805,7 @@
             getLibs: () => libs,
             syncPush: syncGistPush,
             syncPull: syncGistPull,
-            onChange: () => { persistState(); syncFormToTarget(); checkEngineHealth(); hide(); },
+            onChange: () => { persistState({ dirty: true }); syncFormToTarget(); checkEngineHealth(); hide(); },
             pushSnapshot: () => {
               historyStack.push(structuredClone(state.profile));
               if (historyStack.length > 25) historyStack.shift();
@@ -1525,6 +1813,7 @@
             }
           });
         }
+        checkGistFreshness();
       } catch (err) {
         $('bootMsg').innerHTML = `<span class="neg">Ошибка запуска: ${escHtml(err.message)}</span>`;
         return;
@@ -1533,6 +1822,16 @@
       document.querySelectorAll('.autoselect').forEach(el => {
         el.addEventListener('focus', () => setTimeout(() => el.select(), 0));
       });
+
+      if ($('gistBannerPullBtn')) $('gistBannerPullBtn').onclick = () => syncGistPull();
+      if ($('gistBannerHideBtn')) $('gistBannerHideBtn').onclick = () => hideGistRemoteBanner();
+      if ($('priorityMode')) {
+        $('priorityMode').onchange = () => {
+          state.priorityMode = $('priorityMode').value;
+          persistState({ dirty: true });
+          hide();
+        };
+      }
 
       $('kind').onchange = () => { hide(); syncFormToTarget(); };
       $('stat2').onchange = () => {
@@ -1574,7 +1873,7 @@
           secondaryStats.push({ statId: s2, value: v2 });
         }
         state.droppedPets.push({ rarity, id, level, evolution: 0, secondaryStats });
-        persistState();
+        persistState({ dirty: true });
         renderDroppedPetsBox();
         syncFormToTarget();
         hide();
@@ -1582,7 +1881,7 @@
       $('clearDropPetsBtn').onclick = () => {
         if (!state.droppedPets.length || !confirm('Очистить скамейку выпавших питомцев?')) return;
         state.droppedPets = [];
-        persistState();
+        persistState({ dirty: true });
         renderDroppedPetsBox();
         syncFormToTarget();
         hide();
@@ -1592,18 +1891,18 @@
         if (!id) return;
         state.profile.skills = state.profile.skills || { equipped: [], collection: {}, passives: {} };
         state.profile.skills.passives = { ...(state.profile.skills.passives || {}), [id]: 1 };
-        persistState();
+        persistState({ dirty: true });
         renderSkillsPoolBox();
       };
 
       $('runPetsOptBtn').onclick = optimizePets;
       $('runSkillsOptBtn').onclick = optimizeSkillsAndFairy;
       $('runSubstatRankBtn').onclick = runSubstatRanking;
-      $('clearHistoryBtn').onclick = () => { state.historyLog = []; persistState(); };
+      $('clearHistoryBtn').onclick = () => { state.historyLog = []; persistState({ dirty: false }); };
 
       $('form').oninput = e => {
         const id = e.target.id;
-        if (id === 'kind' || id.startsWith('dropPet') || id === 'petsIncludeActive' || id === 'petsEqualizeLevel' || id === 'mountEqualizeLevel' || e.target.closest('#skillsPoolBox')) return;
+        if (id === 'kind' || id === 'priorityMode' || id.startsWith('dropPet') || id === 'petsIncludeActive' || id === 'petsEqualizeLevel' || id === 'mountEqualizeLevel' || e.target.closest('#skillsPoolBox')) return;
         hide();
         if (id === 'slot') syncFormToTarget();
         else if (id === 'age') updateModels();
@@ -1635,6 +1934,7 @@
         $('diff').textContent = '';
         $('statsbox').textContent = '';
         $('reason').textContent = '';
+        if ($('longTermWarn')) $('longTermWarn').hidden = true;
 
         if (!raw1 || !Number.isFinite(val1) || val1 <= 0 || val1 > max1 || !Number.isInteger(level) || level < 1 || level > maxLvl) {
           $('verdict').textContent = 'Проверь ввод';
@@ -1675,7 +1975,7 @@
           q.mount = q.mount || { collection: {}, savedBuilds: [] };
           q.mount.active = { rarity, id, level: testLvl, secondaryStats };
           target = { kind: 'mount' };
-          targetLabel = `Маунт ${RARITY_RU[rarity] || rarity} ур.${testLvl}`;
+          targetLabel = `Маунт ${mountDisplayName(rarity, id)} (${RARITY_RU[rarity] || rarity}) ур.${testLvl}`;
         }
 
         const controls = [...$('form').elements, $('reset'), $('undo'), $('autoStagesBtn')];
@@ -1691,18 +1991,31 @@
           $('reason').textContent = r.reason;
           $('inlineAutoStages').hidden = r.status !== 'warn';
 
+          const ltEl = $('longTermWarn');
+          if (ltEl) {
+            if (r.longTermWarning) {
+              ltEl.innerHTML = `<b>⚠ Риск в долгую:</b> ${escHtml(r.longTermWarning)}`;
+              ltEl.hidden = false;
+            } else {
+              ltEl.hidden = true;
+            }
+          }
+
           const rowsHtml = r.fightMetrics.map(m => {
             const cell = (wr, pr, isZero) => isZero
               ? `0%<br><small>HP врагов ${fmt(pr, 1)}%</small>`
               : (wr < 100 ? `${fmt(wr, 1)}%<br><small>HP ${fmt(pr, 1)}%</small>` : '100%');
             const cls = m.better ? 'pos' : m.worse ? 'neg' : 'neu';
             const mark = m.better ? '▲ ' : m.worse ? '▼ ' : '≈ ';
-            return `<tr><td>${m.label} <small>(${m.roleTag})</small></td><td>${cell(m.winRateA, m.progA, m.winsA === 0)}</td><td>${cell(m.winRateB, m.progB, m.winsB === 0)}</td><td class="${cls}">${mark}${m.deltaText}</td></tr>`;
+            const bump = (m.winRateA === 100 && m.winRateB === 100 && nextFightStage(m))
+              ? ` <button type="button" class="secondary mini stage-bump" data-key="${escHtml(m.key)}">+1 этап</button>` : '';
+            return `<tr><td>${m.label} <small>(${m.roleTag})</small>${bump}</td><td>${cell(m.winRateA, m.progA, m.winsA === 0)}</td><td>${cell(m.winRateB, m.progB, m.winsB === 0)}</td><td class="${cls}">${mark}${m.deltaText}</td></tr>`;
           }).join('');
           $('table').innerHTML = '<tr><th>Бой</th><th>Сейчас</th><th>Замена</th><th>Сдвиг</th></tr>' + rowsHtml;
+          bindStageBumpButtons();
           $('diff').textContent =
-            `Кампания: ${r.camp.mean >= 0 ? '+' : ''}${fmt(100 * r.camp.mean, 2)} ± ${fmt(100 * r.camp.band, 2)} п. п. · ` +
-            `Данжи (при ничьей): ${r.dungeons.mean >= 0 ? '+' : ''}${fmt(100 * r.dungeons.mean, 2)} ± ${fmt(100 * r.dungeons.band, 2)} п. п. · ${sec} с`;
+            `Кампания (порог 0,5 п.п.): ${r.camp.mean >= 0 ? '+' : ''}${fmt(100 * r.camp.mean, 2)} ± ${fmt(100 * r.camp.band, 2)} п. п. · ` +
+            `Данжи: ${r.dungeons.mean >= 0 ? '+' : ''}${fmt(100 * r.dungeons.mean, 2)} ± ${fmt(100 * r.dungeons.band, 2)} п. п. · ${sec} с`;
           $('statsbox').innerHTML =
             `<span>Урон: <b>${fmtInt(r.before.totalDamage)} → ${fmtInt(r.after.totalDamage)}</b>${fmtDeltaPct(r.before.totalDamage, r.after.totalDamage)}</span>` +
             `<span>DPS: <b>${fmtInt(r.before.realTotalDps)} → ${fmtInt(r.after.realTotalDps)}</b>${fmtDeltaPct(r.before.realTotalDps, r.after.realTotalDps)}</span>` +
@@ -1755,15 +2068,15 @@
         const bad = parsed.find(f => !f.tier || !validateFightRow(f));
         if (bad) { alert(`Этап «${bad.title}» задан неверно (формат: 9-3, 5-9).`); return; }
         state.fights = parsed;
-        persistState();
+        persistState({ dirty: true });
         hide();
         $('stagesStatus').textContent = 'Этапы сохранены.';
       };
       $('autoStagesBtn').onclick = autoDetectStages;
       $('inlineAutoStages').onclick = autoDetectStages;
       $('updateDbBtn').onclick = updateGameData;
-      $('gistPushBtn').onclick = syncGistPush;
-      $('gistPullBtn').onclick = syncGistPull;
+      $('gistPushBtn').onclick = () => syncGistPush();
+      $('gistPullBtn').onclick = () => syncGistPull();
       $('importBtn').onclick = () => applyImportedJson($('importJson').value, 'текст');
 
       const readJsonFile = file => {

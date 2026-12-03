@@ -370,9 +370,10 @@
       autoPushTimer = setTimeout(() => {
         const pushBtn = document.getElementById('hdrSyncPush');
         if (pushBtn) pushBtn.textContent = '⏳';
-        Promise.resolve(ctx.syncPush()).finally(() => {
+        Promise.resolve(ctx.syncPush({ auto: true })).then(r => {
+          if (pushBtn && r === 'conflict') { pushBtn.textContent = '⚠'; setTimeout(() => { pushBtn.textContent = '⬆'; }, 2500); return; }
           if (pushBtn) pushBtn.textContent = '⬆';
-        });
+        }).catch(() => { if (pushBtn) pushBtn.textContent = '⬆'; });
       }, 3000);
     }
 
@@ -394,7 +395,7 @@
         pushBtn.onclick = async () => {
           if (!hasGistToken()) { openGistDetails(); return; }
           pushBtn.disabled = true; pushBtn.textContent = '⏳';
-          try { await ctx.syncPush(); pushBtn.textContent = '✓'; setTimeout(() => { pushBtn.textContent = '⬆'; }, 1200); }
+          try { const r = await ctx.syncPush(); pushBtn.textContent = r === true ? '✓' : (r === 'conflict' || r === 'cancelled' ? '⚠' : '⬆'); setTimeout(() => { pushBtn.textContent = '⬆'; }, 1400); }
           catch { pushBtn.textContent = '⬆'; }
           finally { pushBtn.disabled = false; }
         };
@@ -842,7 +843,7 @@
         const out = [];
         for (const [k, v] of Object.entries(libs.petLibrary || {})) {
           const mm = k.match(/'Rarity': '([^']+)', 'Id': (\d+)/);
-          if (mm && mm[1] === r) out.push([Number(mm[2]), `#${Number(mm[2]) + 1} (${typeRu[v.Type] || v.Type || ''})`]);
+          if (mm && mm[1] === r) { const pid = Number(mm[2]); out.push([pid, window.ForgeNames?.petLabel ? window.ForgeNames.petLabel(r, pid, v.Type) : ('#' + (pid + 1) + ' (' + (typeRu[v.Type] || v.Type || '') + ')')]); }
         }
         return out.sort((a, b) => a[0] - b[0]);
       };
@@ -1354,8 +1355,9 @@
           renderShell();
         }
       },
-      refresh() {
-        if (!window.__fmSkipAutoPush) scheduleAutoPush();
+      refresh(opts) {
+        const dirty = opts ? opts.dirty !== false : true;
+        if (dirty && !window.__fmSkipAutoPush) scheduleAutoPush();
         if (suppressRefresh || !ctx) return;
         const details = document.getElementById('profileEditorDetails');
         if (details && !details.open) return;
