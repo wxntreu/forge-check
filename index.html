@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#185749">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <title>Forge Check v4.1</title>
+  <title>Forge Check v4.2</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" href="./icon-192.png">
   <link rel="stylesheet" href="./style.css">
@@ -16,9 +16,19 @@
   <div id="appRoot" hidden>
     <div class="top">
       <div>
-        <h1>Forge Check <small>v4.1</small></h1>
+        <h1>Forge Check <small>v4.2</small></h1>
         <p id="metaLine" class="meta"></p>
       </div>
+      <div class="top-actions">
+        <button id="hdrSyncPush" type="button" class="secondary mini" title="Отправить профиль в Gist">⬆</button>
+        <button id="hdrSyncPull" type="button" class="secondary mini" title="Загрузить профиль из Gist">⬇</button>
+        <button id="themeToggleBtn" type="button" class="secondary mini" title="Сменить тему">🌙</button>
+      </div>
+    </div>
+
+    <div id="updateBanner" class="banner update-banner" hidden>
+      <b>✨ Доступно обновление Forge Check</b>
+      <button id="reloadAppBtn" type="button" class="mini">Обновить сейчас</button>
     </div>
 
     <div id="rebuildBanner" class="banner" hidden>
@@ -145,7 +155,7 @@
     </section>
 
     <details id="profileEditorDetails">
-      <summary>Редактор профиля (деревья, клан, навыки, вознесения, скины)</summary>
+      <summary>Редактор профиля и пресеты (ветки, клан, снаряжение, навыки, скины)</summary>
       <div id="profileEditorRoot"></div>
     </details>
 
@@ -227,6 +237,7 @@
           <button id="gistPushBtn" type="button" class="secondary">⬆ Отправить в Gist</button>
           <button id="gistPullBtn" type="button" class="secondary">⬇ Загрузить из Gist</button>
         </div>
+        <label class="checkinline"><input id="gistAutoPush" type="checkbox"> Авто-отправка в Gist при изменениях профиля</label>
         <p id="gistStatus"></p>
       </div>
     </details>

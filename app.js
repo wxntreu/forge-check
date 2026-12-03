@@ -1385,7 +1385,8 @@
         const remote = JSON.parse(raw);
         if (!remote?.profile?.items?.Weapon) throw new Error('Некорректный формат состояния.');
         state = { ...state, ...remote };
-        persistState();
+        window.__fmSkipAutoPush = true;
+        try { persistState(); } finally { window.__fmSkipAutoPush = false; }
         renderFightsSettings();
         syncFormToTarget();
         checkEngineHealth();
@@ -1514,6 +1515,8 @@
           window.ForgeProfileEditor.mount({
             getState: () => state,
             getLibs: () => libs,
+            syncPush: syncGistPush,
+            syncPull: syncGistPull,
             onChange: () => { persistState(); syncFormToTarget(); checkEngineHealth(); hide(); },
             pushSnapshot: () => {
               historyStack.push(structuredClone(state.profile));
