@@ -328,6 +328,7 @@
       refreshHeader();
       renderHistory();
       renderAnalyticsStatic();
+      if (window.ForgeProfileEditor?.refresh) window.ForgeProfileEditor.refresh();
     }
 
     function pushHistoryEntry(entry) {
@@ -1509,6 +1510,18 @@
         checkEngineHealth();
         renderHistory();
         renderAnalyticsStatic();
+        if (window.ForgeProfileEditor?.mount) {
+          window.ForgeProfileEditor.mount({
+            getState: () => state,
+            getLibs: () => libs,
+            onChange: () => { persistState(); syncFormToTarget(); checkEngineHealth(); hide(); },
+            pushSnapshot: () => {
+              historyStack.push(structuredClone(state.profile));
+              if (historyStack.length > 25) historyStack.shift();
+              $('undo').hidden = historyStack.length === 0;
+            }
+          });
+        }
       } catch (err) {
         $('bootMsg').innerHTML = `<span class="neg">Ошибка запуска: ${escHtml(err.message)}</span>`;
         return;

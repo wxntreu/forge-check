@@ -1,6 +1,6 @@
-const CACHE = 'forge-check-v4.0';
+const CACHE = 'forge-check-v4.1';
 const ASSETS = [
-  './', './index.html', './style.css', './app.js', './worker.js',
+  './', './index.html', './style.css', './app.js', './profile-editor.js', './worker.js',
   './engine.js', './libs.json', './default-state.json',
   './manifest.webmanifest', './icon-192.png', './icon-512.png'
 ];
