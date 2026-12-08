@@ -522,19 +522,30 @@
     }
 
     function weaponModelsForAge(age) {
-      const named = WEAPONS_RU[age];
-      const out = [];
-      for (let i = 0; i < 20; i++) {
-        const row = libs.weaponLibrary?.[`{'Age': ${age}, 'Type': 'Weapon', 'Idx': ${i}}`];
-        if (!row && !(named && i < named.length)) continue;
-        const isRanged = typeof row?.IsRanged === 'boolean' ? row.IsRanged : (row?.AttackRange || 0) >= 1;
-        const styleTxt = isRanged ? 'Дальнее' : 'Ближнее';
-        const rng = typeof row?.AttackRange === 'number' ? ` · дист. ${fmt(row.AttackRange, 1)}` : '';
-        const title = named?.[i] ? `${named[i]} (${styleTxt}${rng})` : `Модель #${i + 1} (${styleTxt}${rng})`;
-        out.push([i, title]);
-      }
-      return out.length ? out : [[0, 'Модель #1']];
-    }
+  const named = WEAPONS_RU[age];
+  const age7 = {
+    0: "Чёрный лук / Дальнее #1",
+    1: "Квантовый луч / Дальнее #2",
+    2: "Квантовый клинок #1",
+    3: "Квантовый клинок #2",
+    4: "Квантовое орудие / Дальнее #5",
+    5: "Квантовый клинок #3"
+  };
+  const out = [];
+  for (let idx = 0; idx < 20; idx++) {
+    const key = "{'Age': " + age + ", 'Type': 'Weapon', 'Idx': " + idx + "}";
+    const row = libs.weaponLibrary?.[key];
+    if (!row && !(named && idx < named.length) && !(age === 7 && age7[idx])) continue;
+    const isRanged = typeof row?.IsRanged === "boolean" ? row.IsRanged : (row?.AttackRange || 0) >= 1;
+    const styleTxt = isRanged ? "Дальнее" : "Ближнее";
+    const rng = typeof row?.AttackRange === "number" ? " · дист. " + fmt(row.AttackRange, 1) : "";
+    const proj = typeof row?.ProjectileId === "number" && row.ProjectileId >= 0 ? " · снаряд " + row.ProjectileId : "";
+    const wind = typeof row?.WindupTime === "number" ? " · замах " + fmt(row.WindupTime, 2) + "с" : "";
+    const baseName = named?.[idx] || (age === 7 ? age7[idx] : "Модель #" + (idx + 1));
+    out.push([idx, baseName + " (" + styleTxt + rng + proj + wind + ")"]);
+  }
+  return out.length ? out : [[0, "Модель #1"]];
+}
 
     function validItemIdx(slot, age, preferredIdx) {
       const type = SLOT_TO_JSON[slot] || slot;
