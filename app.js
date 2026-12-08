@@ -1,4 +1,4 @@
-(function runForgeAppV442() {
+(function runForgeAppV443() {
     const $ = id => document.getElementById(id);
     const escHtml = s => String(s || '').replace(/[&<>"']/g, c => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -15,12 +15,12 @@
     const IDB_NAME = 'forge-check-db';
     const IDB_STORE = 'kv';
 
-    const CAMP_MIN_DELTA = 0.005;      // 0.5 п. п. порог шума для кампании
-    const DUNG_MIN_DELTA = 0.0025;     // 0.25 п. п. порог шума для среднего по данжам
-    const BAL_MIN_DELTA = 0.004;       // 0.4 п. п. порог для режима 50/50
-    const ROW_MIN_DELTA = 0.001;       // 0.1 п. п. порог подсветки стрелок в таблице
-    const DUNG_VETO_AVG = -0.05;       // -5 п. п. средний обвал данжей для стоп-крана
-    const DUNG_VETO_SINGLE = -0.15;    // -15 п. п. провал одного активного данжа
+    const CAMP_MIN_DELTA = 0.005;
+    const DUNG_MIN_DELTA = 0.0025;
+    const BAL_MIN_DELTA = 0.004;
+    const ROW_MIN_DELTA = 0.001;
+    const DUNG_VETO_AVG = -0.05;
+    const DUNG_VETO_SINGLE = -0.15;
 
     const SLOTS = {
       Belt: 'Пояс', Weapon: 'Оружие', Helmet: 'Шлем', Body: 'Броня',
@@ -130,13 +130,11 @@
 
     function findProfileEditorRoot() {
       return $('profileEditor') || $('peRoot') ||
-        document.querySelector('.pe-card, .pe-panel, .pe-node, .pe-box')?.closest('details, section, #appRoot > div') ||
-        document.querySelector('#appRoot details');
+        document.querySelector('.pe-card, .pe-panel, .pe-node, .pe-box')?.closest('details, section, div') ||
+        document.querySelector('details');
     }
 
-    function withScrollLock(fn) {
-      const sx = window.scrollX, sy = window.scrollY;
-      const bodyH = document.body.offsetHeight;
+    function snapshotEditorScrolls() {
       const root = findProfileEditorRoot();
       const scrollers = [];
       if (root) {
@@ -146,31 +144,39 @@
           }
         });
       }
+      return scrollers;
+    }
+
+    function restoreEditorScrolls(scrollers, sx, sy) {
+      const curRoot = findProfileEditorRoot();
+      if (curRoot && scrollers.length) {
+        const all = [curRoot, ...curRoot.querySelectorAll('*')];
+        for (const s of scrollers) {
+          if (all[s.idx]) {
+            all[s.idx].scrollTop = s.top;
+            all[s.idx].scrollLeft = s.left;
+          }
+        }
+      }
+      window.scrollTo(sx, sy);
+    }
+
+    function withScrollLock(fn) {
+      const sx = window.scrollX, sy = window.scrollY;
+      const bodyH = document.body.offsetHeight;
+      const scrollers = snapshotEditorScrolls();
       document.body.style.minHeight = bodyH + 'px';
       let res;
       try {
         res = fn();
       } finally {
-        const restore = () => {
-          const curRoot = findProfileEditorRoot();
-          if (curRoot && scrollers.length) {
-            const all = [curRoot, ...curRoot.querySelectorAll('*')];
-            for (const s of scrollers) {
-              if (all[s.idx]) {
-                all[s.idx].scrollTop = s.top;
-                all[s.idx].scrollLeft = s.left;
-              }
-            }
-          }
-          window.scrollTo(sx, sy);
-        };
-        restore();
+        restoreEditorScrolls(scrollers, sx, sy);
         requestAnimationFrame(() => {
-          restore();
+          restoreEditorScrolls(scrollers, sx, sy);
           setTimeout(() => {
-            restore();
+            restoreEditorScrolls(scrollers, sx, sy);
             document.body.style.minHeight = '';
-          }, 80);
+          }, 90);
         });
       }
       return res;
@@ -178,21 +184,23 @@
     window.__fmWithScrollLock = withScrollLock;
 
     function installEditorScrollGuard() {
-      const host = $('appRoot') || document.body;
-      if (!host || host.dataset.scrollGuarded) return;
+      const host = document.body;
+      if (!host || host.dataset.scrollGuarded === '1') return;
       host.dataset.scrollGuarded = '1';
       let lockTimer = null;
       const holdScroll = e => {
         if (!e.target?.closest?.('.pe-card, .pe-panel, .pe-node, .pe-box, #peRoot, #profileEditor, details')) return;
         const sx = window.scrollX, sy = window.scrollY;
         const bodyH = document.body.offsetHeight;
+        const scrollers = snapshotEditorScrolls();
         document.body.style.minHeight = bodyH + 'px';
         clearTimeout(lockTimer);
-        requestAnimationFrame(() => window.scrollTo(sx, sy));
+        Promise.resolve().then(() => restoreEditorScrolls(scrollers, sx, sy));
+        requestAnimationFrame(() => restoreEditorScrolls(scrollers, sx, sy));
         lockTimer = setTimeout(() => {
-          window.scrollTo(sx, sy);
+          restoreEditorScrolls(scrollers, sx, sy);
           document.body.style.minHeight = '';
-        }, 150);
+        }, 160);
       };
       host.addEventListener('pointerdown', holdScroll, true);
       host.addEventListener('change', holdScroll, true);
@@ -239,7 +247,9 @@
       } catch {}
     }
 
-    function ensureV442Ui() {
+    function ensureV443Ui() {
+      installEditorScrollGuard();
+
       if (!$('gistRemoteBanner')) {
         const anchor = $('updateBanner') || $('rebuildBanner') || document.querySelector('.top');
         if (anchor) {
@@ -280,10 +290,16 @@
           kindEl.add(new Option('Фея (перебор)', 'fairy'));
         }
       }
-      if ($('petsEqualizeLevel')) {
-        const lbl = $('petsEqualizeLevel').closest('label');
-        if (lbl) {
-          lbl.innerHTML = '<input type="checkbox" id="petsEqualizeLevel" checked> Переносить уровни заменяемых питомцев по слотам';
+      const eqEl = $('petsEqualizeLevel');
+      if (eqEl) {
+        const wrapLbl = eqEl.closest('label');
+        const forLbl = document.querySelector('label[for="petsEqualizeLevel"]');
+        if (wrapLbl) {
+          wrapLbl.innerHTML = '<input type="checkbox" id="petsEqualizeLevel" checked> Переносить уровни заменяемых питомцев по слотам';
+        } else if (forLbl) {
+          forLbl.textContent = 'Переносить уровни заменяемых питомцев по слотам';
+        } else if (eqEl.nextSibling && eqEl.nextSibling.nodeType === 3) {
+          eqEl.nextSibling.textContent = ' Переносить уровни заменяемых питомцев по слотам';
         }
       }
       if (!$('mountsPoolBox') && $('petsPoolBox')) {
@@ -345,9 +361,13 @@
         w.hidden = true;
         $('reason').insertAdjacentElement('afterend', w);
       }
-      if ($('f_pot')) {
-        const potLbl = $('f_pot').closest('label');
-        if (potLbl) potLbl.hidden = true;
+      const potEl = $('f_pot');
+      if (potEl) {
+        const potRow = potEl.closest('tr') || potEl.closest('label') || potEl.closest('.fightrow');
+        if (potRow) potRow.hidden = true;
+        potEl.hidden = true;
+        const forPot = document.querySelector('label[for="f_pot"]');
+        if (forPot) forPot.hidden = true;
       }
       ['f_c1', 'f_c2', 'f_ham', 'f_skl', 'f_egg', 'f_pot'].forEach(fid => {
         const el = $(fid);
@@ -2541,7 +2561,7 @@
 
         $('bootMsg').hidden = true;
         $('appRoot').hidden = false;
-        ensureV442Ui();
+        ensureV443Ui();
 
         const gistCfg = loadGistCfg();
         $('gistToken').value = gistCfg.token || '';
@@ -2574,7 +2594,6 @@
               $('undo').hidden = historyStack.length === 0;
             }
           });
-          installEditorScrollGuard();
         }
         checkGistFreshness();
       } catch (err) {
