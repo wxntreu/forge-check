@@ -1,4 +1,4 @@
-(function runForgeAppV443() {
+(function runForgeAppV444() {
     const $ = id => document.getElementById(id);
     const escHtml = s => String(s || '').replace(/[&<>"']/g, c => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -107,7 +107,7 @@
       'MoveSpeed', 'CriticalDamageReduction', 'NthAttackDamageMulti', 'AttackRange', 'ReflectChance'
     ]);
     const DIFF_SHORT = ['Обычн.', 'Сложн.', 'Кошмар'];
-    const isSupportedFight = f => !!f && f.type !== 'potion';
+    const isSupportedFight = f => !!f;
 
     const fmt = (n, d = 1) => Number(n).toLocaleString('ru-RU', { maximumFractionDigits: d });
     const fmtInt = n => Math.round(n).toLocaleString('ru-RU');
@@ -247,8 +247,27 @@
       } catch {}
     }
 
-    function ensureV443Ui() {
+    function ensurePotionStageUi() {
+      const potEl = $('f_pot');
+      if (potEl) {
+        const potRow = potEl.closest('tr') || potEl.closest('label') || potEl.closest('.fightrow');
+        if (potRow) potRow.hidden = false;
+        potEl.hidden = false;
+        const forPot = document.querySelector('label[for="f_pot"]');
+        if (forPot) forPot.hidden = false;
+        return;
+      }
+      const anchor = $('f_egg')?.closest('tr') || $('f_egg')?.closest('label') || $('f_egg')?.parentElement;
+      if (anchor) {
+        const wrap = document.createElement('label');
+        wrap.innerHTML = 'Зомби-натиск <input id="f_pot" type="text" value="5-1" class="autoselect">';
+        anchor.insertAdjacentElement('afterend', wrap);
+      }
+    }
+
+    function ensureV444Ui() {
       installEditorScrollGuard();
+      ensurePotionStageUi();
 
       if (!$('gistRemoteBanner')) {
         const anchor = $('updateBanner') || $('rebuildBanner') || document.querySelector('.top');
@@ -351,7 +370,7 @@
         bar.innerHTML =
           '<button type="button" id="ocrItemBtn" class="secondary mini">📷 Заполнить со скриншота</button>' +
           '<input type="file" id="ocrItemFile" accept="image/*" hidden>' +
-          '<small id="ocrStatus">Можно выбрать скрин ковки или вставить Ctrl+V</small>';
+          '<small id="ocrStatus">Обведи карточку вещи и нажми кнопку или Ctrl+V</small>';
         $('itemFields').insertAdjacentElement('beforebegin', bar);
       }
       if (!$('longTermWarn') && $('reason')) {
@@ -360,14 +379,6 @@
         w.className = 'lt-warn';
         w.hidden = true;
         $('reason').insertAdjacentElement('afterend', w);
-      }
-      const potEl = $('f_pot');
-      if (potEl) {
-        const potRow = potEl.closest('tr') || potEl.closest('label') || potEl.closest('.fightrow');
-        if (potRow) potRow.hidden = true;
-        potEl.hidden = true;
-        const forPot = document.querySelector('label[for="f_pot"]');
-        if (forPot) forPot.hidden = true;
       }
       ['f_c1', 'f_c2', 'f_ham', 'f_skl', 'f_egg', 'f_pot'].forEach(fid => {
         const el = $(fid);
@@ -457,10 +468,21 @@
     }
 
     function runFightSync(stats, p, f, from, to) {
-      const r = f.type === 'main'
-        ? mainBattleWins(stats, p, f.tier - 1, f.stage - 1, f.diff || 0, libs, from, to)
-        : dungeonBattleWins(stats, p, f.type, (f.tier - 1) * 10 + (f.stage - 1), libs, from, to);
-      return r || { wins: 0, lostProgress: 0 };
+      if (f.type === 'main') {
+        return mainBattleWins(stats, p, f.tier - 1, f.stage - 1, f.diff || 0, libs, from, to) || { wins: 0, lostProgress: 0 };
+      }
+      const lvlIdx = (f.tier - 1) * 10 + (f.stage - 1);
+      if (f.type === 'potion') {
+        const pLib = libs.potionDungeonBattleLibrary || libs.zombieRushDungeonBattleLibrary || libs.zombieDungeonBattleLibrary;
+        if (pLib) {
+          const r = dungeonBattleWins(stats, p, 'potion', lvlIdx, libs, from, to);
+          if (r) return r;
+        }
+        // Если отдельной таблицы зомби-натиска в базе нет, эмулируем отдельный этап по шкале кампании без дублирования данжа навыков
+        const mainApprox = mainBattleWins(stats, p, Math.min(9, Math.max(0, f.tier - 1)), Math.min(19, Math.max(0, f.stage - 1)), f.diff || 0, libs, from, to);
+        return mainApprox || { wins: 0, lostProgress: 0 };
+      }
+      return dungeonBattleWins(stats, p, f.type, lvlIdx, libs, from, to) || { wins: 0, lostProgress: 0 };
     }
 
     function checkEngineHealth() {
@@ -500,13 +522,16 @@
     }
 
     function weaponModelsForAge(age) {
-      if (WEAPONS_RU[age]) return WEAPONS_RU[age].map((label, idx) => [idx, label]);
+      const named = WEAPONS_RU[age];
       const out = [];
       for (let i = 0; i < 20; i++) {
         const row = libs.weaponLibrary?.[`{'Age': ${age}, 'Type': 'Weapon', 'Idx': ${i}}`];
-        if (!row) continue;
-        const isRanged = typeof row.IsRanged === 'boolean' ? row.IsRanged : (row.AttackRange || 0) >= 1;
-        out.push([i, `Модель #${i + 1} (${isRanged ? 'Дальнее' : 'Ближнее'})`]);
+        if (!row && !(named && i < named.length)) continue;
+        const isRanged = typeof row?.IsRanged === 'boolean' ? row.IsRanged : (row?.AttackRange || 0) >= 1;
+        const styleTxt = isRanged ? 'Дальнее' : 'Ближнее';
+        const rng = typeof row?.AttackRange === 'number' ? ` · дист. ${fmt(row.AttackRange, 1)}` : '';
+        const title = named?.[i] ? `${named[i]} (${styleTxt}${rng})` : `Модель #${i + 1} (${styleTxt}${rng})`;
+        out.push([i, title]);
       }
       return out.length ? out : [[0, 'Модель #1']];
     }
@@ -857,7 +882,7 @@
     }
 
     function matchSubstatText(raw) {
-      const s = String(raw || '').toLowerCase().replace(/ё/g, 'е').trim();
+      const s = String(raw || '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
       if (!s) return '';
       if (s.includes('ближн')) return 'MeleeDamageMulti';
       if (s.includes('дальн') && s.includes('атак')) return 'AttackRange';
@@ -868,7 +893,7 @@
         return 'SkillDamageMulti';
       }
       if (s.includes('перезаряд')) return 'SkillCooldownMulti';
-      if (s.includes('кажд') || s.includes('5-й') || s.includes('5й')) return 'NthAttackDamageMulti';
+      if (s.includes('кажд') || s.includes('5-й') || s.includes('5й') || s.includes('5 ')) return 'NthAttackDamageMulti';
       if (s.includes('крит')) {
         if (s.includes('сниж') || s.includes('уменьш')) return 'CriticalDamageReduction';
         if (s.includes('шанс')) return 'CriticalChance';
@@ -889,7 +914,7 @@
     }
 
     function parseScreenshotItem(rawText) {
-      const text = String(rawText || '').replace(/ё/gi, 'е');
+      const text = String(rawText || '').replace(/ё/gi, 'е').replace(/[|]/g, ' ');
       const low = text.toLowerCase();
 
       let age = null;
@@ -929,7 +954,7 @@
       }
 
       let level = null;
-      const lvlM = text.match(/(?:Ур|Yp|Lv)\.?\s*[:\-]?\s*(\d{1,3})/i);
+      const lvlM = text.match(/(?:Ур|Yp|Lv|L\.?\s*v\.?|уровень)\.?\s*[:\-]?\s*(\d{1,3})/i);
       if (lvlM) {
         const n = Number(lvlM[1]);
         if (n >= 1 && n <= 200) level = n;
@@ -947,19 +972,23 @@
         }
       };
 
-      const pctFirstRe = /([+-]?\s*\d+(?:[.,]\d+)?)\s*%\s*([^\n\r+▲▼△▽]{3,36})/g;
+      const pctFirstRe = /([+-]?\s*\d+(?:[.,]\d+)?)\s*%?\s*([^\n\r+▲▼△▽]{3,36})/g;
       let m;
       while ((m = pctFirstRe.exec(text)) !== null) {
-        addSub(matchSubstatText(m[2]), m[1].replace(/\s+/g, ''));
+        const rawNum = m[1].replace(/\s+/g, '');
+        if (!rawNum) continue;
+        const matched = matchSubstatText(m[2]);
+        if (matched) addSub(matched, rawNum);
       }
       if (subs.length < 2) {
-        const labelFirstRe = /([А-Яа-яЁёA-Za-z0-9.\s-]{4,32})\s*[:+]?\s*(\d+(?:[.,]\d+)?)\s*%/g;
+        const labelFirstRe = /([А-Яа-яЁёA-Za-z0-9.\s-]{4,32})\s*[:+]?\s*(\d+(?:[.,]\d+)?)\s*%?/g;
         while ((m = labelFirstRe.exec(text)) !== null) {
-          addSub(matchSubstatText(m[1]), m[2]);
+          const matched = matchSubstatText(m[1]);
+          if (matched) addSub(matched, m[2]);
         }
       }
 
-      return { age, slot, weaponIdx, level, subs };
+      return { age, slot, weaponIdx, level, subs, rawText: text.replace(/\s+/g, ' ').trim().slice(0, 90) };
     }
 
     async function loadTesseract() {
@@ -976,26 +1005,33 @@
       return tesseractPromise;
     }
 
-    function imageToPreprocessedCanvas(img, cropBottomCard) {
+    function imageToPreprocessedCanvas(img, mode) {
       const w = img.naturalWidth || img.width;
       const h = img.naturalHeight || img.height;
-      const sx = cropBottomCard ? Math.round(w * 0.06) : 0;
-      const sy = cropBottomCard ? Math.round(h * 0.48) : 0;
-      const sw = cropBottomCard ? Math.round(w * 0.88) : w;
-      const sh = cropBottomCard ? Math.round(h * 0.38) : h;
-      const scale = sw < 900 ? 2 : 1.5;
+      let sx = 0, sy = 0, sw = w, sh = h;
+      if (mode === 'crop') {
+        sx = Math.round(w * 0.05);
+        sy = Math.round(h * 0.45);
+        sw = Math.round(w * 0.90);
+        sh = Math.round(h * 0.42);
+      }
+      const scale = Math.max(2, Math.min(3.5, 1600 / Math.max(1, sw)));
       const c = document.createElement('canvas');
       c.width = Math.max(1, Math.round(sw * scale));
       c.height = Math.max(1, Math.round(sh * scale));
       const ctx = c.getContext('2d');
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+
       const id = ctx.getImageData(0, 0, c.width, c.height);
       const d = id.data;
+      const invert = mode === 'invert';
       for (let i = 0; i < d.length; i += 4) {
-        const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-        const v = lum < 175 ? Math.max(0, lum * 0.65) : 255;
+        let lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        if (invert) lum = 255 - lum;
+        // Мягкий контраст без грубого отсечения тонких цифр
+        const v = lum > 135 ? Math.min(255, (lum - 135) * 2.3 + 120) : Math.max(0, lum * 0.45);
         d[i] = d[i + 1] = d[i + 2] = v;
       }
       ctx.putImageData(id, 0, 0);
@@ -1009,7 +1045,7 @@
       if (btn) btn.disabled = true;
       if (statusEl) {
         statusEl.className = 'neu';
-        statusEl.textContent = 'Загружаю OCR и читаю карточку...';
+        statusEl.textContent = 'Читаю скриншот через OCR...';
       }
       try {
         const [Tesseract, img] = await Promise.all([
@@ -1023,31 +1059,30 @@
           })
         ]);
 
-        const isTallPhoneShot = (img.naturalHeight / Math.max(1, img.naturalWidth)) > 1.45;
-        let parsed = { age: null, slot: null, weaponIdx: null, level: null, subs: [] };
+        const ratio = img.naturalHeight / Math.max(1, img.naturalWidth);
+        const isTallPhoneShot = ratio > 1.45;
+        let parsed = { age: null, slot: null, weaponIdx: null, level: null, subs: [], rawText: '' };
 
-        if (isTallPhoneShot) {
-          const cCrop = imageToPreprocessedCanvas(img, true);
-          const r1 = await Tesseract.recognize(cCrop, 'rus+eng');
-          parsed = parseScreenshotItem(r1?.data?.text || '');
-        }
-        if (!parsed.level || parsed.subs.length < 2) {
-          const cFull = imageToPreprocessedCanvas(img, false);
-          const r2 = await Tesseract.recognize(cFull, 'rus+eng');
-          const p2 = parseScreenshotItem(r2?.data?.text || '');
+        const passes = isTallPhoneShot ? ['crop', 'invert', 'full'] : ['full', 'invert'];
+        for (const pMode of passes) {
+          const c = imageToPreprocessedCanvas(img, pMode);
+          const r = await Tesseract.recognize(c, 'rus+eng');
+          const cur = parseScreenshotItem(r?.data?.text || '');
           const mergedSubs = [...parsed.subs];
-          for (const s of p2.subs) {
+          for (const s of cur.subs) {
             if (mergedSubs.length < 2 && !mergedSubs.some(x => x.statId === s.statId && Math.abs(x.value - s.value) < 1e-6)) {
               mergedSubs.push(s);
             }
           }
           parsed = {
-            age: parsed.age ?? p2.age,
-            slot: parsed.slot ?? p2.slot,
-            weaponIdx: parsed.weaponIdx ?? p2.weaponIdx,
-            level: parsed.level ?? p2.level,
-            subs: mergedSubs
+            age: parsed.age ?? cur.age,
+            slot: parsed.slot ?? cur.slot,
+            weaponIdx: parsed.weaponIdx ?? cur.weaponIdx,
+            level: parsed.level ?? cur.level,
+            subs: mergedSubs,
+            rawText: cur.rawText || parsed.rawText
           };
+          if (parsed.level && parsed.subs.length >= 2 && parsed.slot) break;
         }
 
         if ($('kind').value !== 'item') {
@@ -1097,7 +1132,7 @@
         } else {
           if (statusEl) {
             statusEl.className = 'neg';
-            statusEl.textContent = `Частично: ${parts.join(' · ')} — проверь поля и нажми «Проверить».`;
+            statusEl.textContent = `Частично: ${parts.join(' · ')} (OCR: «${parsed.rawText}») — проверь поля и нажми «Проверить».`;
           }
         }
       } catch (err) {
@@ -2094,12 +2129,17 @@
     }
 
     function validateFightRow(f) {
-      if (!Number.isInteger(f.tier) || !Number.isInteger(f.stage) || f.tier < 1 || f.stage < 1 || (f.type !== 'main' && f.stage > 10)) return false;
+      if (!Number.isInteger(f.tier) || !Number.isInteger(f.stage) || f.tier < 1 || f.stage < 1) return false;
       if (f.type === 'main') {
         const a = f.tier - 1, b = f.stage - 1;
         return !!(libs.mainBattleLookup?.[`${a}-${b}`] || libs.mainBattleLibrary?.[`{'AgeIdx': ${a}, 'BattleIdx': ${b}}`]);
       }
+      if (f.stage > 10) return false;
       const lvl = (f.tier - 1) * 10 + (f.stage - 1);
+      if (f.type === 'potion') {
+        const pLib = libs.potionDungeonBattleLibrary || libs.zombieRushDungeonBattleLibrary || libs.zombieDungeonBattleLibrary;
+        return pLib ? !!pLib[String(lvl)] : true;
+      }
       const map = {
         hammer: libs.hammerThiefDungeonBattleLibrary,
         skill: libs.skillDungeonBattleLibrary,
@@ -2121,7 +2161,10 @@
       $('f_ham').value = `${state.fights[2].tier}-${state.fights[2].stage}`;
       $('f_skl').value = `${state.fights[3].tier}-${state.fights[3].stage}`;
       $('f_egg').value = `${state.fights[4].tier}-${state.fights[4].stage}`;
-      if ($('f_pot') && state.fights[5]) $('f_pot').value = `${state.fights[5].tier}-${state.fights[5].stage}`;
+      if ($('f_pot')) {
+        const potF = state.fights[5] || { key: 'pot', title: 'Зомби-натиск', type: 'potion', role: 'dungeon', tier: 5, stage: 1 };
+        $('f_pot').value = `${potF.tier}-${potF.stage}`;
+      }
     }
 
     async function autoDetectStages() {
@@ -2181,6 +2224,7 @@
         const ham = await findDungeonWall('hammer', libs.hammerThiefDungeonBattleLibrary, 'Вор молотов');
         const skl = await findDungeonWall('skill', libs.skillDungeonBattleLibrary, 'Навыки');
         const egg = await findDungeonWall('egg', libs.eggDungeonBattleLibrary, 'Яйца');
+        const potBase = state.fights[5] || { key: 'pot', title: 'Зомби-натиск', type: 'potion', role: 'dungeon', tier: 5, stage: 1 };
 
         state.fights = [
           { ...state.fights[0], tier: c1.ageIdx + 1, stage: c1.battleIdx + 1, diff: c1.diff },
@@ -2188,7 +2232,7 @@
           { ...state.fights[2], ...ham },
           { ...state.fights[3], ...skl },
           { ...state.fights[4], ...egg },
-          ...(state.fights[5] ? [state.fights[5]] : [])
+          potBase
         ];
         renderFightsSettings();
         persistState({ dirty: true });
@@ -2561,7 +2605,7 @@
 
         $('bootMsg').hidden = true;
         $('appRoot').hidden = false;
-        ensureV443Ui();
+        ensureV444Ui();
 
         const gistCfg = loadGistCfg();
         $('gistToken').value = gistCfg.token || '';
@@ -2929,13 +2973,15 @@
         }
       };
       $('fightsSave').onclick = () => {
-        const inputs = ['f_c1', 'f_c2', 'f_ham', 'f_skl', 'f_egg'];
+        const inputs = ['f_c1', 'f_c2', 'f_ham', 'f_skl', 'f_egg', ...($('f_pot') ? ['f_pot'] : [])];
+        const potCur = state.fights[5] || { key: 'pot', title: 'Зомби-натиск', type: 'potion', role: 'dungeon', tier: 5, stage: 1 };
         const parsed = [
           { ...state.fights[0], ...parseStage($('f_c1').value), diff: Number($('f_c1_diff').value) },
           { ...state.fights[1], ...parseStage($('f_c2').value), diff: Number($('f_c2_diff').value) },
           { ...state.fights[2], ...parseStage($('f_ham').value) },
           { ...state.fights[3], ...parseStage($('f_skl').value) },
-          { ...state.fights[4], ...parseStage($('f_egg').value) }
+          { ...state.fights[4], ...parseStage($('f_egg').value) },
+          ...($('f_pot') ? [{ ...potCur, ...parseStage($('f_pot').value) }] : [])
         ];
         for (let i = 0; i < parsed.length; i++) {
           const f = parsed[i];
@@ -2945,11 +2991,11 @@
             return;
           }
           if (!validateFightRow(f)) {
-            alert(`Этап «${f.title}»: этап ${f.tier}-${f.stage} не найден в текущей базе (${state.libsVersion}). Проверь номер (этап от 1 до 10) или обнови базу игры ниже.`);
+            alert(`Этап «${f.title}»: этап ${f.tier}-${f.stage} не найден в текущей базе (${state.libsVersion}). Проверь номер или обнови базу игры ниже.`);
             return;
           }
         }
-        state.fights = [...parsed, ...(state.fights[5] ? [state.fights[5]] : [])];
+        state.fights = parsed;
         renderFightsSettings();
         persistState({ dirty: true });
         hide();
