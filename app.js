@@ -1255,7 +1255,7 @@
       return { c1, c2, campMaxed, dMaxed, mixedCampScale, primaryFight, primaryCamp, camp, dungeons, worstDungeon, balanced };
     }
 
-    function decideVerdict({ summary, direct, mode }) {
+    function decideVerdict({ summary, direct, mode, before, after }) {
       const { c1, c2, campMaxed, dMaxed, mixedCampScale, primaryFight, primaryCamp, camp, dungeons, worstDungeon, balanced } = summary;
       const breakthrough = primaryFight.winsA === 0 && primaryFight.winsB >= 2;
       const lostBreakthrough = primaryFight.winsA >= 2 && primaryFight.winsB === 0;
@@ -1336,6 +1336,19 @@
         const campGain = Math.max(camp.mean, primaryCamp.mean, 0);
         const collapseRatio = Math.abs(dungeons.mean) / Math.max(0.005, campGain);
         const pureZeroChip = primaryFight.useProg && primaryFight.winsB === 0;
+        const dpsDrop = before && after && after.realTotalDps < before.realTotalDps * 0.995;
+        if (!breakthrough && pureZeroChip && (dungeons.down || dpsDrop)) {
+          if (dungeons.down && dpsDrop) {
+            return {
+              status: 'sell', title: 'Продать',
+              reason: `На «${primaryFight.label}» всё равно 0% побед (сдвиг только по HP врагов ${campDeltaStr}), при этом падают DPS и данжи (${dungDeltaStr}${worstNote}).`
+            };
+          }
+          return {
+            status: 'warn', suggestAutoStages: false, title: 'Спорно (0% → 0%)',
+            reason: `На «${primaryFight.label}» сдвиг только по HP врагов (${campDeltaStr}, побед всё ещё 0%), но проседает ${dungeons.down ? 'фарм данжей (' + dungDeltaStr + ')' : 'общий DPS'}. Надевай, только если уверен.`
+          };
+        }
         if (!breakthrough && severeDungeonDrop && collapseRatio >= 3) {
           if (campGain < 0.015 || (pureZeroChip && collapseRatio >= 5)) {
             return {
@@ -1468,7 +1481,7 @@
       }
 
       const mode = state.priorityMode || 'campaign';
-      const dec = decideVerdict({ summary, direct, mode });
+      const dec = decideVerdict({ summary, direct, mode, before, after });
       const longTermWarning = (target.kind === 'item' && (dec.status === 'keep' || (dec.status === 'warn' && !dec.suggestAutoStages)))
         ? checkLongTermRisk(p.items?.[target.slot], q.items?.[target.slot])
         : '';
@@ -1658,7 +1671,7 @@
             };
           });
           const summary = summarizeMetrics(fightMetrics, nBlocks, totalRuns);
-          const dec = decideVerdict({ summary, direct: !!cont.direct, mode });
+          const dec = decideVerdict({ summary, direct: !!cont.direct, mode, before, after });
           const beatsCurrent = dec.status === 'keep';
           evaluated.push({ ...cont, after, fightMetrics, ...summary, beatsCurrent, dec });
         }
