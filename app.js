@@ -1,4 +1,4 @@
-(function runForgeAppV440() {
+(function runForgeAppV442() {
     const $ = id => document.getElementById(id);
     const escHtml = s => String(s || '').replace(/[&<>"']/g, c => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -107,6 +107,7 @@
       'MoveSpeed', 'CriticalDamageReduction', 'NthAttackDamageMulti', 'AttackRange', 'ReflectChance'
     ]);
     const DIFF_SHORT = ['Обычн.', 'Сложн.', 'Кошмар'];
+    const isSupportedFight = f => !!f && f.type !== 'potion';
 
     const fmt = (n, d = 1) => Number(n).toLocaleString('ru-RU', { maximumFractionDigits: d });
     const fmtInt = n => Math.round(n).toLocaleString('ru-RU');
@@ -127,10 +128,16 @@
     }
     window.ForgeNames = { petLabel: petDisplayLabel, mountName: mountDisplayName, PET_NAMES_RU, MOUNT_NAMES_RU };
 
+    function findProfileEditorRoot() {
+      return $('profileEditor') || $('peRoot') ||
+        document.querySelector('.pe-card, .pe-panel, .pe-node, .pe-box')?.closest('details, section, #appRoot > div') ||
+        document.querySelector('#appRoot details');
+    }
+
     function withScrollLock(fn) {
       const sx = window.scrollX, sy = window.scrollY;
       const bodyH = document.body.offsetHeight;
-      const root = $('profileEditor');
+      const root = findProfileEditorRoot();
       const scrollers = [];
       if (root) {
         [root, ...root.querySelectorAll('*')].forEach((el, idx) => {
@@ -145,7 +152,7 @@
         res = fn();
       } finally {
         const restore = () => {
-          const curRoot = $('profileEditor');
+          const curRoot = findProfileEditorRoot();
           if (curRoot && scrollers.length) {
             const all = [curRoot, ...curRoot.querySelectorAll('*')];
             for (const s of scrollers) {
@@ -163,7 +170,7 @@
           setTimeout(() => {
             restore();
             document.body.style.minHeight = '';
-          }, 60);
+          }, 80);
         });
       }
       return res;
@@ -171,11 +178,12 @@
     window.__fmWithScrollLock = withScrollLock;
 
     function installEditorScrollGuard() {
-      const root = $('profileEditor');
-      if (!root || root.dataset.scrollGuarded) return;
-      root.dataset.scrollGuarded = '1';
+      const host = $('appRoot') || document.body;
+      if (!host || host.dataset.scrollGuarded) return;
+      host.dataset.scrollGuarded = '1';
       let lockTimer = null;
-      const holdScroll = () => {
+      const holdScroll = e => {
+        if (!e.target?.closest?.('.pe-card, .pe-panel, .pe-node, .pe-box, #peRoot, #profileEditor, details')) return;
         const sx = window.scrollX, sy = window.scrollY;
         const bodyH = document.body.offsetHeight;
         document.body.style.minHeight = bodyH + 'px';
@@ -184,10 +192,10 @@
         lockTimer = setTimeout(() => {
           window.scrollTo(sx, sy);
           document.body.style.minHeight = '';
-        }, 140);
+        }, 150);
       };
-      root.addEventListener('pointerdown', holdScroll, true);
-      root.addEventListener('change', holdScroll, true);
+      host.addEventListener('pointerdown', holdScroll, true);
+      host.addEventListener('change', holdScroll, true);
     }
 
     let libs = null;
@@ -195,6 +203,7 @@
     let historyStack = [];
     let candidateProfile = null;
     let candidateSummary = '';
+    let candidateOnApply = null;
     let workerPool = null;
     let workersDisabled = false;
     let tesseractPromise = null;
@@ -230,7 +239,7 @@
       } catch {}
     }
 
-    function ensureV440Ui() {
+    function ensureV442Ui() {
       if (!$('gistRemoteBanner')) {
         const anchor = $('updateBanner') || $('rebuildBanner') || document.querySelector('.top');
         if (anchor) {
@@ -269,6 +278,12 @@
         }
         if (![...kindEl.options].some(o => o.value === 'fairy')) {
           kindEl.add(new Option('Фея (перебор)', 'fairy'));
+        }
+      }
+      if ($('petsEqualizeLevel')) {
+        const lbl = $('petsEqualizeLevel').closest('label');
+        if (lbl) {
+          lbl.innerHTML = '<input type="checkbox" id="petsEqualizeLevel" checked> Переносить уровни заменяемых питомцев по слотам';
         }
       }
       if (!$('mountsPoolBox') && $('petsPoolBox')) {
@@ -329,6 +344,10 @@
         w.className = 'lt-warn';
         w.hidden = true;
         $('reason').insertAdjacentElement('afterend', w);
+      }
+      if ($('f_pot')) {
+        const potLbl = $('f_pot').closest('label');
+        if (potLbl) potLbl.hidden = true;
       }
       ['f_c1', 'f_c2', 'f_ham', 'f_skl', 'f_egg', 'f_pot'].forEach(fid => {
         const el = $(fid);
@@ -902,17 +921,19 @@
         const val = Number(String(rawVal).replace(',', '.'));
         const maxVal = Math.round((libs.secondaryStatLibrary[statId].UpperRange || 1) * 10000) / 100;
         if (Number.isFinite(val) && val > 0 && val <= maxVal && subs.length < 2) {
-          subs.push({ statId, value: val });
+          if (!subs.some(x => x.statId === statId && Math.abs(x.value - val) < 1e-6)) {
+            subs.push({ statId, value: val });
+          }
         }
       };
 
-      const pctFirstRe = /([+-]?\s*\d+(?:[.,]\d+)?)\s*%\s*([^\n\r\d+▲▼△▽]{3,34})/g;
+      const pctFirstRe = /([+-]?\s*\d+(?:[.,]\d+)?)\s*%\s*([^\n\r+▲▼△▽]{3,36})/g;
       let m;
       while ((m = pctFirstRe.exec(text)) !== null) {
         addSub(matchSubstatText(m[2]), m[1].replace(/\s+/g, ''));
       }
-      if (!subs.length) {
-        const labelFirstRe = /([А-Яа-яЁёA-Za-z\s-]{4,28})\s*[:+]?\s*(\d+(?:[.,]\d+)?)\s*%/g;
+      if (subs.length < 2) {
+        const labelFirstRe = /([А-Яа-яЁёA-Za-z0-9.\s-]{4,32})\s*[:+]?\s*(\d+(?:[.,]\d+)?)\s*%/g;
         while ((m = labelFirstRe.exec(text)) !== null) {
           addSub(matchSubstatText(m[1]), m[2]);
         }
@@ -938,10 +959,10 @@
     function imageToPreprocessedCanvas(img, cropBottomCard) {
       const w = img.naturalWidth || img.width;
       const h = img.naturalHeight || img.height;
-      const sx = cropBottomCard ? Math.round(w * 0.08) : 0;
-      const sy = cropBottomCard ? Math.round(h * 0.54) : 0;
-      const sw = cropBottomCard ? Math.round(w * 0.86) : w;
-      const sh = cropBottomCard ? Math.round(h * 0.23) : h;
+      const sx = cropBottomCard ? Math.round(w * 0.06) : 0;
+      const sy = cropBottomCard ? Math.round(h * 0.48) : 0;
+      const sw = cropBottomCard ? Math.round(w * 0.88) : w;
+      const sh = cropBottomCard ? Math.round(h * 0.38) : h;
       const scale = sw < 900 ? 2 : 1.5;
       const c = document.createElement('canvas');
       c.width = Math.max(1, Math.round(sw * scale));
@@ -990,16 +1011,22 @@
           const r1 = await Tesseract.recognize(cCrop, 'rus+eng');
           parsed = parseScreenshotItem(r1?.data?.text || '');
         }
-        if (!parsed.level || !parsed.subs.length) {
+        if (!parsed.level || parsed.subs.length < 2) {
           const cFull = imageToPreprocessedCanvas(img, false);
           const r2 = await Tesseract.recognize(cFull, 'rus+eng');
           const p2 = parseScreenshotItem(r2?.data?.text || '');
+          const mergedSubs = [...parsed.subs];
+          for (const s of p2.subs) {
+            if (mergedSubs.length < 2 && !mergedSubs.some(x => x.statId === s.statId && Math.abs(x.value - s.value) < 1e-6)) {
+              mergedSubs.push(s);
+            }
+          }
           parsed = {
             age: parsed.age ?? p2.age,
             slot: parsed.slot ?? p2.slot,
             weaponIdx: parsed.weaponIdx ?? p2.weaponIdx,
             level: parsed.level ?? p2.level,
-            subs: parsed.subs.length ? parsed.subs : p2.subs
+            subs: mergedSubs
           };
         }
 
@@ -1299,7 +1326,7 @@
       const before = calculateStats(p, libs);
       const after = calculateStats(q, libs);
       const nBlocks = 16, blockSize = 32, totalRuns = nBlocks * blockSize;
-      const activeFights = state.fights.filter(f => f.type !== 'potion' || !!libs.potionDungeonBattleLibrary);
+      const activeFights = state.fights.filter(isSupportedFight);
       const blockResults = await runPairedBlocks(before, after, p, q, activeFights, nBlocks, blockSize, onStep);
 
       const perFight = activeFights.map(f => ({
@@ -1463,6 +1490,7 @@
       $('apply').hidden = true;
       $('inlineAutoStages').hidden = true;
       candidateProfile = null;
+      candidateOnApply = null;
 
       const controls = [
         ...$('form').elements, $('reset'), $('undo'), $('autoStagesBtn'),
@@ -1475,22 +1503,48 @@
 
       try {
         let contenders;
-        if (combos.length <= 8) {
+        if (combos.length <= 12) {
           contenders = combos.filter(c => c.key !== curKey);
         } else {
-          const fastTasks = combos.map(c => ({ cmd: 'fastCombo', profile: c.qSim, fights: activeFights, probe: 24 }));
+          const probeFights = mode === 'dungeons' && activeFights.length >= 4
+            ? [activeFights[2], activeFights[3]]
+            : activeFights;
+          const fastTasks = combos.map(c => ({ cmd: 'fastCombo', profile: c.qSim, fights: probeFights, probe: 16 }));
           const fastRes = await runWorkerTasks(
             fastTasks,
             t => {
               const st = calculateStats(t.profile, libs);
               const r1 = runFightSync(st, t.profile, t.fights[0], 1, t.probe);
               const r2 = runFightSync(st, t.profile, t.fights[1], 1, t.probe);
-              return { score: (((r1.wins + r1.lostProgress) / t.probe) * 0.65 + ((r2.wins + r2.lostProgress) / t.probe) * 0.35) * 1000, dps: st.realTotalDps || 0, hp: st.totalHealth || 0 };
+              return {
+                score: (((r1.wins + r1.lostProgress) / t.probe) * 0.65 + ((r2.wins + r2.lostProgress) / t.probe) * 0.35) * 1000,
+                dps: st.realTotalDps || 0,
+                hp: st.totalHealth || 0
+              };
             },
             (done, total, th) => { $('verdict').textContent = `Быстрый отбор · ${done}/${total}` + (th > 1 ? ` (${th} п.)` : ''); }
           );
-          const ranked = combos.map((c, i) => ({ ...c, ...fastRes[i] })).sort((a, b) => b.score - a.score || b.dps - a.dps);
-          contenders = ranked.filter(c => c.key !== curKey).slice(0, 5);
+
+          const pool = combos.map((c, i) => ({ ...c, ...fastRes[i] })).filter(c => c.key !== curKey);
+          const byScore = [...pool].sort((a, b) => b.score - a.score || (b.dps * Math.sqrt(Math.max(1, b.hp))) - (a.dps * Math.sqrt(Math.max(1, a.hp))));
+          const byHp = [...pool].sort((a, b) => b.hp - a.hp || b.score - a.score);
+          const byDps = [...pool].sort((a, b) => b.dps - a.dps || b.score - a.score);
+
+          const picked = new Map();
+          const addTop = (arr, limit) => {
+            for (const item of arr) {
+              if (picked.size >= 12) break;
+              if (!picked.has(item.key)) {
+                picked.set(item.key, item);
+                if (--limit <= 0) break;
+              }
+            }
+          };
+          addTop(byScore, 8);
+          addTop(byHp, 2);
+          addTop(byDps, 2);
+          addTop(byScore, 12);
+          contenders = [...picked.values()];
         }
 
         if (!contenders.length) {
@@ -1568,6 +1622,7 @@
           if (isWarn && !best.dec.suggestAutoStages) {
             candidateProfile = best.qApply;
             candidateSummary = `${historyKind}: ${campStr}`;
+            candidateOnApply = best.onApply || null;
             $('apply').textContent = applyBtnText;
             $('apply').hidden = false;
           }
@@ -1577,6 +1632,7 @@
           $('reason').textContent = onLabel(best, campStr) + lvlNote;
           candidateProfile = best.qApply;
           candidateSummary = `${historyKind}: ${campStr}`;
+          candidateOnApply = best.onApply || null;
           $('apply').textContent = applyBtnText;
           $('apply').hidden = false;
         }
@@ -1622,9 +1678,9 @@
       const curM = state.profile.mount?.active;
       const baseLvl = curM ? (Number(curM.level) || 1) : 1;
       const pool = [];
-      if (includeActive && curM) pool.push({ tag: 'Текущий маунт', isCurrent: true, mount: curM });
+      if (includeActive && curM) pool.push({ tag: 'Текущий маунт', isCurrent: true, benchIdx: -1, mount: curM });
       (state.droppedMounts || []).forEach((mount, idx) => {
-        pool.push({ tag: `Выпал #${idx + 1}`, isCurrent: false, mount });
+        pool.push({ tag: `Выпал #${idx + 1}`, isCurrent: false, benchIdx: idx, mount });
       });
       if (!pool.length) { alert('Добавь хотя бы одного выпавшего маунта на скамейку.'); return; }
 
@@ -1634,12 +1690,12 @@
         return equalizeLevel ? Math.min(maxM, Math.max(own, baseLvl)) : own;
       };
       const mountSig = (m, lvl) => `${m.rarity}|${Number(m.id) || 0}|${lvl}|${JSON.stringify(m.secondaryStats || [])}`;
-      const curKey = curM ? mountSig(curM, effLvlOf(curM)) : 'none';
+      const curKey = curM ? mountSig(curM, Number(curM.level) || 1) : 'none';
 
       const seen = new Set();
       const combos = [];
       for (const item of pool) {
-        const lvl = effLvlOf(item.mount);
+        const lvl = item.isCurrent ? (Number(item.mount.level) || 1) : effLvlOf(item.mount);
         const key = mountSig(item.mount, lvl);
         if (seen.has(key)) continue;
         seen.add(key);
@@ -1650,18 +1706,19 @@
           effLvl: lvl,
           key,
           qSim: buildProfileWithMount(state.profile, simM),
-          qApply: buildProfileWithMount(state.profile, equalizeLevel ? simM : realM)
+          qApply: buildProfileWithMount(state.profile, equalizeLevel ? simM : realM),
+          onApply: item.benchIdx >= 0 ? () => {
+            state.droppedMounts.splice(item.benchIdx, 1);
+            renderDroppedMountsBox();
+          } : null
         });
       }
 
-      const baseForTest = (curM && equalizeLevel)
-        ? buildProfileWithMount(state.profile, { ...curM, level: effLvlOf(curM) })
-        : state.profile;
-      const activeFights = state.fights.filter(f => f.type !== 'potion' || !!libs.potionDungeonBattleLibrary);
+      const activeFights = state.fights.filter(isSupportedFight);
 
       await runComboOptimizer({
         combos,
-        baseForTest,
+        baseForTest: state.profile,
         activeFights,
         curKey,
         historyKind: 'Подбор маунта',
@@ -1701,7 +1758,7 @@
         };
       });
 
-      const activeFights = state.fights.filter(f => f.type !== 'potion' || !!libs.potionDungeonBattleLibrary);
+      const activeFights = state.fights.filter(isSupportedFight);
       await runComboOptimizer({
         combos,
         baseForTest: state.profile,
@@ -1722,55 +1779,111 @@
 
     async function optimizePets() {
       const includeActive = $('petsIncludeActive').checked;
-      const equalizeLevel = $('petsEqualizeLevel').checked;
-      const active = (state.profile.pets?.active || []).map((pet, idx) => ({ tag: `Текущий #${idx + 1}`, isCurrent: true, pet }));
-      const drops = (state.droppedPets || []).map((pet, idx) => ({ tag: `Выпал #${idx + 1}`, isCurrent: false, pet }));
+      const transferLevels = $('petsEqualizeLevel').checked;
+      const active = (state.profile.pets?.active || []).map((pet, idx) => ({
+        tag: `Текущий #${idx + 1}`,
+        isCurrent: true,
+        slotIdx: idx,
+        benchIdx: -1,
+        pet
+      }));
+      const drops = (state.droppedPets || []).map((pet, idx) => ({
+        tag: `Выпал #${idx + 1}`,
+        isCurrent: false,
+        slotIdx: -1,
+        benchIdx: idx,
+        pet
+      }));
       const pool = includeActive ? [...active, ...drops] : drops;
       if (!pool.length) { alert('Добавь хотя бы одного выпавшего питомца.'); return; }
+      if (pool.length < 3 && active.length >= 3) {
+        alert('На скамейке меньше 3 питомцев — включи галочку «Учитывать текущих активных питомцев», чтобы собрать полную тройку.');
+        return;
+      }
 
-      const eqTargetLvl = equalizeLevel
-        ? Math.max(1, ...active.map(x => Number(x.pet.level) || 1), ...drops.map(x => Number(x.pet.level) || 1))
-        : 0;
-      const petSig = p => `${p.rarity}|${Number(p.id) || 0}|${eqTargetLvl ? Math.max(Number(p.level) || 1, eqTargetLvl) : (Number(p.level) || 1)}|${JSON.stringify(p.secondaryStats || [])}`;
-      const comboSig = arr => arr.map(x => petSig(x.pet)).sort().join('||');
-      const curKey = comboSig(active);
+      const rarRank = r => {
+        const idx = RARITIES.indexOf(r);
+        return idx >= 0 ? idx : -1;
+      };
+      const subSum = p => (p.secondaryStats || []).reduce((s, x) => s + (Number(x.value) || 0), 0);
+
+      const assignLevels = combo => {
+        const keptSlots = new Set(combo.filter(x => x.isCurrent).map(x => x.slotIdx));
+        const freedLevels = active
+          .filter(a => !keptSlots.has(a.slotIdx))
+          .map(a => Number(a.pet.level) || 1)
+          .sort((a, b) => b - a);
+
+        const newcomers = combo
+          .map((x, idx) => ({ x, idx }))
+          .filter(item => !item.x.isCurrent)
+          .sort((a, b) => (rarRank(b.x.pet.rarity) - rarRank(a.x.pet.rarity)) || (subSum(b.x.pet) - subSum(a.x.pet)));
+
+        const newcomerLvlMap = new Map();
+        newcomers.forEach((item, rankIdx) => {
+          const own = Number(item.x.pet.level) || 1;
+          const inherited = transferLevels ? (freedLevels[rankIdx] || 1) : own;
+          const maxL = maxLevelInUpgrade(libs.petUpgradeLibrary, item.x.pet.rarity);
+          newcomerLvlMap.set(item.idx, Math.min(maxL, Math.max(own, inherited)));
+        });
+
+        return combo.map((x, idx) => {
+          const lvl = x.isCurrent ? (Number(x.pet.level) || 1) : newcomerLvlMap.get(idx);
+          return { ...x, effLvl: lvl, effPet: { ...structuredClone(x.pet), level: lvl } };
+        });
+      };
+
+      const petSig = p => `${p.rarity}|${Number(p.id) || 0}|${Number(p.level) || 1}|${JSON.stringify(p.secondaryStats || [])}`;
+      const comboSig = petsArr => petsArr.map(petSig).sort().join('||');
+      const curKey = comboSig(active.map(x => x.pet));
 
       const seen = new Set();
       const combos = [];
-      for (const c of combinationsOfK(pool, 3)) {
-        const key = comboSig(c);
+      for (const rawCombo of combinationsOfK(pool, 3)) {
+        const resolved = assignLevels(rawCombo);
+        const effPets = resolved.map(r => r.effPet);
+        const key = comboSig(effPets);
         if (seen.has(key)) continue;
         seen.add(key);
-        const realPets = c.map(x => structuredClone(x.pet));
-        const simPets = eqTargetLvl ? realPets.map(p => ({ ...p, level: Math.max(Number(p.level) || 1, eqTargetLvl) })) : realPets;
-        const qSim = buildProfileWithPets(state.profile, simPets);
-        const qReal = buildProfileWithPets(state.profile, realPets);
-        combos.push({ combo: c, key, qSim, qApply: eqTargetLvl ? qSim : qReal });
+        const qSim = buildProfileWithPets(state.profile, effPets);
+        const usedBenchIndices = resolved.filter(r => !r.isCurrent && r.benchIdx >= 0).map(r => r.benchIdx).sort((a, b) => b - a);
+        combos.push({
+          resolved,
+          key,
+          qSim,
+          qApply: qSim,
+          onApply: usedBenchIndices.length ? () => {
+            for (const idx of usedBenchIndices) state.droppedPets.splice(idx, 1);
+            renderDroppedPetsBox();
+          } : null
+        });
       }
 
-      const baseForTest = eqTargetLvl
-        ? buildProfileWithPets(state.profile, active.map(x => ({ ...x.pet, level: Math.max(Number(x.pet.level) || 1, eqTargetLvl) })))
-        : state.profile;
-      const activeFights = state.fights.filter(f => f.type !== 'potion' || !!libs.potionDungeonBattleLibrary);
+      const activeFights = state.fights.filter(isSupportedFight);
+      const curLvlsStr = active.map(x => Number(x.pet.level) || 1).join('/');
 
       await runComboOptimizer({
-        combos, baseForTest, activeFights, curKey,
+        combos,
+        baseForTest: state.profile,
+        activeFights,
+        curKey,
         historyKind: 'Подбор петов',
-        lvlNote: eqTargetLvl ? ` Оценка на равном ур. ${eqTargetLvl} (с учётом переноса уровня при слиянии).` : ' Оценка по текущим уровням.',
-        applyBtnText: eqTargetLvl ? `Я поставил эту тройку (с переносом ур. ${eqTargetLvl})` : 'Я поставил эту тройку в игре',
+        lvlNote: transferLevels
+          ? ` Учтён перенос уровней заменяемых слотов (текущие уровни: ${curLvlsStr}).`
+          : ' Оценка по текущим уровням без переноса.',
+        applyBtnText: 'Я поставил эту тройку в игре',
         onLabel: (best, campStr) => {
-          const taken = best.combo.filter(x => !x.isCurrent).map(x => x.tag);
-          const kept = new Set(best.combo.filter(x => x.isCurrent).map(x => x.tag));
-          const removed = active.filter(x => !kept.has(x.tag)).map(x => x.tag);
+          const taken = best.resolved.filter(x => !x.isCurrent).map(x => `${x.tag} → ур. ${x.effLvl}`);
+          const kept = new Set(best.resolved.filter(x => x.isCurrent).map(x => x.tag));
+          const removed = active.filter(x => !kept.has(x.tag)).map(x => `${x.tag} (ур. ${x.pet.level})`);
           return `Лучшая тройка даёт ${campStr} в кампании. ` +
             (taken.length ? `Берём: ${taken.join(', ')}. ` : '') +
             (removed.length ? `Убираем (можно слить): ${removed.join(', ')}.` : '');
         },
         buildHeaderHtml: best => {
-          const list = best.combo.map((x, idx) => {
-            const p = eqTargetLvl ? { ...x.pet, level: Math.max(Number(x.pet.level) || 1, eqTargetLvl) } : x.pet;
-            return `<li><b>Слот #${idx + 1}</b> [${escHtml(x.tag)}]: ${escHtml(petShortLabel(p))}</li>`;
-          }).join('');
+          const list = best.resolved.map((x, idx) =>
+            `<li><b>Слот #${idx + 1}</b> [${escHtml(x.tag)}]: ${escHtml(petShortLabel(x.effPet))}</li>`
+          ).join('');
           return `<tr><td colspan="4" style="text-align:left;background:var(--subcard)"><b>Состав лучшей тройки:</b><ul style="margin:4px 0 0 18px;padding:0">${list}</ul></td></tr>`;
         }
       });
@@ -1809,7 +1922,7 @@
         }
       }
 
-      const activeFights = state.fights.filter(f => f.type !== 'potion' || !!libs.potionDungeonBattleLibrary);
+      const activeFights = state.fights.filter(isSupportedFight);
       await runComboOptimizer({
         combos, baseForTest: state.profile, activeFights, curKey,
         historyKind: 'Навыки и фея',
@@ -1970,8 +2083,7 @@
       const map = {
         hammer: libs.hammerThiefDungeonBattleLibrary,
         skill: libs.skillDungeonBattleLibrary,
-        egg: libs.eggDungeonBattleLibrary,
-        potion: libs.potionDungeonBattleLibrary
+        egg: libs.eggDungeonBattleLibrary
       };
       return !!map[f.type]?.[String(lvl)];
     }
@@ -1989,7 +2101,7 @@
       $('f_ham').value = `${state.fights[2].tier}-${state.fights[2].stage}`;
       $('f_skl').value = `${state.fights[3].tier}-${state.fights[3].stage}`;
       $('f_egg').value = `${state.fights[4].tier}-${state.fights[4].stage}`;
-      $('f_pot').value = `${state.fights[5].tier}-${state.fights[5].stage}`;
+      if ($('f_pot') && state.fights[5]) $('f_pot').value = `${state.fights[5].tier}-${state.fights[5].stage}`;
     }
 
     async function autoDetectStages() {
@@ -2049,7 +2161,6 @@
         const ham = await findDungeonWall('hammer', libs.hammerThiefDungeonBattleLibrary, 'Вор молотов');
         const skl = await findDungeonWall('skill', libs.skillDungeonBattleLibrary, 'Навыки');
         const egg = await findDungeonWall('egg', libs.eggDungeonBattleLibrary, 'Яйца');
-        const pot = await findDungeonWall('potion', libs.potionDungeonBattleLibrary, 'Зомби-натиск');
 
         state.fights = [
           { ...state.fights[0], tier: c1.ageIdx + 1, stage: c1.battleIdx + 1, diff: c1.diff },
@@ -2057,12 +2168,12 @@
           { ...state.fights[2], ...ham },
           { ...state.fights[3], ...skl },
           { ...state.fights[4], ...egg },
-          { ...state.fights[5], ...pot }
+          ...(state.fights[5] ? [state.fights[5]] : [])
         ];
         renderFightsSettings();
         persistState({ dirty: true });
         hide();
-        statusEl.textContent = `Найдены рабочие этапы: ${state.fights.map(fightLabel).join(' · ')}`;
+        statusEl.textContent = `Найдены рабочие этапы: ${state.fights.filter(isSupportedFight).map(fightLabel).join(' · ')}`;
       } catch (err) {
         statusEl.textContent = 'Ошибка автоподбора: ' + err.message;
       } finally {
@@ -2114,7 +2225,6 @@
           petBalancingLibrary: 'PetBalancingLibrary.json', petBaseConfig: 'PetBaseConfig.json',
           petLibrary: 'PetLibrary.json', petUpgradeLibrary: 'PetUpgradeLibrary.json',
           playerSegments: 'PlayerSegments.json',
-          potionDungeonBattleLibrary: ['PotionDungeonBattleLibrary.json', 'ZombieRushDungeonBattleLibrary.json', 'ZombieDungeonBattleLibrary.json'],
           projectilesLibrary: 'ProjectilesLibrary.json', secondaryStatLibrary: 'SecondaryStatLibrary.json',
           setsLibrary: 'SetsLibrary.json', skillDungeonBattleLibrary: 'SkillDungeonBattleLibrary.json',
           skillLibrary: 'SkillLibrary.json', skillPassiveLibrary: 'SkillPassiveLibrary.json',
@@ -2371,13 +2481,16 @@
       $('inlineAutoStages').hidden = true;
       if ($('longTermWarn')) $('longTermWarn').hidden = true;
       candidateProfile = null;
+      candidateOnApply = null;
     }
 
-    function commitProfile(next, msg, pushHistory) {
+    function commitProfile(next, msg, pushHistory, onAfter) {
       if (pushHistory) historyStack.push(structuredClone(state.profile));
       if (historyStack.length > 25) historyStack.shift();
       state.profile = next;
+      if (typeof onAfter === 'function') onAfter();
       candidateProfile = null;
+      candidateOnApply = null;
       persistState({ dirty: true });
       syncFormToTarget();
       const panel = $('panel');
@@ -2428,7 +2541,7 @@
 
         $('bootMsg').hidden = true;
         $('appRoot').hidden = false;
-        ensureV440Ui();
+        ensureV442Ui();
 
         const gistCfg = loadGistCfg();
         $('gistToken').value = gistCfg.token || '';
@@ -2762,6 +2875,7 @@
 
           candidateProfile = q;
           candidateSummary = targetLabel;
+          candidateOnApply = null;
           $('apply').textContent = kind === 'mount' ? 'Я надел этого маунта в игре' : 'Я надел эту вещь в игре';
           $('apply').hidden = false;
 
@@ -2782,7 +2896,8 @@
       $('apply').onclick = () => {
         if (!candidateProfile) return;
         const lbl = candidateSummary;
-        commitProfile(candidateProfile, 'Применено — профиль обновлён', true);
+        const onAfter = candidateOnApply;
+        commitProfile(candidateProfile, 'Применено — профиль обновлён', true, onAfter);
         if (lbl) pushHistoryEntry({ target: lbl, verdict: 'Надето', delta: 'сохранено в профиль' });
       };
       $('undo').onclick = () => {
@@ -2795,14 +2910,13 @@
         }
       };
       $('fightsSave').onclick = () => {
-        const inputs = ['f_c1', 'f_c2', 'f_ham', 'f_skl', 'f_egg', 'f_pot'];
+        const inputs = ['f_c1', 'f_c2', 'f_ham', 'f_skl', 'f_egg'];
         const parsed = [
           { ...state.fights[0], ...parseStage($('f_c1').value), diff: Number($('f_c1_diff').value) },
           { ...state.fights[1], ...parseStage($('f_c2').value), diff: Number($('f_c2_diff').value) },
           { ...state.fights[2], ...parseStage($('f_ham').value) },
           { ...state.fights[3], ...parseStage($('f_skl').value) },
-          { ...state.fights[4], ...parseStage($('f_egg').value) },
-          { ...state.fights[5], ...parseStage($('f_pot').value) }
+          { ...state.fights[4], ...parseStage($('f_egg').value) }
         ];
         for (let i = 0; i < parsed.length; i++) {
           const f = parsed[i];
@@ -2816,7 +2930,7 @@
             return;
           }
         }
-        state.fights = parsed;
+        state.fights = [...parsed, ...(state.fights[5] ? [state.fights[5]] : [])];
         renderFightsSettings();
         persistState({ dirty: true });
         hide();
