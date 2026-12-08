@@ -20,7 +20,7 @@
     const BAL_MIN_DELTA = 0.004;
     const ROW_MIN_DELTA = 0.001;
     const DUNG_VETO_AVG = -0.05;
-    const DUNG_VETO_SINGLE = -0.15;
+    const DUNG_VETO_SINGLE = -0.10;
 
     const SLOTS = {
       Belt: 'Пояс', Weapon: 'Оружие', Helmet: 'Шлем', Body: 'Броня',
@@ -1384,6 +1384,14 @@
         return { status: 'keep', title: 'Надеть', reason: `На этапе «${primaryFight.label}» пробит 0% (${primaryFight.winsB}/512 побед) без просадки по урону.` + dungCaveat };
       }
       if (dungeons.up) {
+        const strictDungGuard = worstDrop <= -0.10;
+        const strictDpsDrop = before && after && after.realTotalDps < before.realTotalDps * 0.995;
+        if (strictDungGuard || (strictDpsDrop && camp.mean <= 0)) {
+          if (strictDungGuard && (strictDpsDrop || camp.mean < -0.001)) {
+            return { status: 'sell', title: 'Продать', reason: `В кампании нет роста (${campDeltaStr}), падает DPS и обваливается данж «${worstDungeon.label}» (${fmt(100 * worstDrop, 1)} п. п.).` };
+          }
+          return { status: 'warn', suggestAutoStages: false, title: 'Спорно (перекос данжей)', reason: `Среднее по данжам выросло (${dungDeltaStr}), но ${strictDungGuard ? `обвалился «${worstDungeon.label}» (${fmt(100 * worstDrop, 1)} п. п.)` : `просел общий DPS`}. Надевай, только если уверен.` };
+        }
         return { status: 'keep', title: 'Надеть', reason: `В кампании значимой разницы нет (${campDeltaStr}), но подземелья уверенно выросли (${dungDeltaStr}).` };
       }
       if (dungeons.down) {

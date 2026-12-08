@@ -1,4 +1,4 @@
-const CACHE = 'forge-check-v4.4.6';
+const CACHE = 'forge-check-v4.4.7';
 const ASSETS = ['./', './index.html', './style.css', './app.js', './profile-editor.js', './worker.js', './engine.js', './libs.json', './default-state.json', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS))); });
 self.addEventListener('message', e => { if (e.data === 'SKIP_WAITING') self.skipWaiting(); });
