@@ -2094,7 +2094,7 @@
     }
 
     function validateFightRow(f) {
-      if (!Number.isInteger(f.tier) || !Number.isInteger(f.stage) || f.tier < 1 || f.stage < 1 || f.stage > 10) return false;
+      if (!Number.isInteger(f.tier) || !Number.isInteger(f.stage) || f.tier < 1 || f.stage < 1 || (f.type !== 'main' && f.stage > 10)) return false;
       if (f.type === 'main') {
         const a = f.tier - 1, b = f.stage - 1;
         return !!(libs.mainBattleLookup?.[`${a}-${b}`] || libs.mainBattleLibrary?.[`{'AgeIdx': ${a}, 'BattleIdx': ${b}}`]);
