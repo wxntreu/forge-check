@@ -134,8 +134,44 @@ summary{cursor:pointer;font-weight:700;padding:2px 0}
   button{width:100%}
   button.mini,.pe-tab,.pe-subtab,.pe-step-btn,.pe-mini,.pe-t-node,.top-actions button{width:auto}
 }
-/* v4.2.2 Long-term risk, stage bump, priority bar */
+
+/* v4.3.0 Pure black theme (no green tint), OCR bar, scroll stability */
 .lt-warn{background:var(--banner-bg);border:1px solid var(--banner-border);color:var(--banner-text);border-radius:10px;padding:9px 12px;margin:8px 0;font-size:13.5px}
 .stage-bump{margin-left:6px!important;padding:2px 7px!important;font-size:11.5px!important;min-height:24px!important;vertical-align:middle}
 .modebar{gap:10px 14px}
 .modebar label{flex:1 1 250px;width:auto}
+.ocrbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:8px 0 10px}
+.ocrbar small{font-size:12.5px}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #070709;
+    --card: #111114;
+    --subcard: #18181d;
+    --border: #25252c;
+    --text: #f4f4f6;
+    --muted: #9ca3af;
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --accent-text: #ffffff;
+    --btn-sec-bg: #1c1c22;
+    --btn-sec-border: #2e2e37;
+    --btn-sec-text: #e4e4e7;
+    --input-bg: #16161b;
+    --input-border: #2b2b34;
+    --banner-bg: #191610;
+    --banner-border: #4a3b18;
+    --banner-text: #f3d28b;
+  }
+  html, body { background: #070709 !important; color: #f4f4f6 !important; }
+  .card, details, .pe-card, .pe-panel { background: #111114 !important; border-color: #25252c !important; }
+  .petrow, .skillitem, .attrblock, .pe-node, .pe-box { background: #18181d !important; border-color: #26262e !important; }
+  input, select, textarea { background: #16161b !important; border-color: #2b2b34 !important; color: #f4f4f6 !important; }
+  button:not(.secondary):not(.danger) { background: #26262f !important; border: 1px solid #3c3c48 !important; color: #f4f4f6 !important; }
+  button:not(.secondary):not(.danger):hover { background: #31313c !important; }
+  button.secondary { background: #18181d !important; border-color: #2b2b34 !important; color: #d4d4d8 !important; }
+  #panel[data-status="keep"] { background: #0d1812 !important; border-color: #1f4d35 !important; }
+  #panel[data-status="sell"] { background: #1b1012 !important; border-color: #54232a !important; }
+  #panel[data-status="warn"] { background: #1b170e !important; border-color: #54421a !important; }
+  #panel[data-status="info"] { background: #12141a !important; border-color: #2a3142 !important; }
+}

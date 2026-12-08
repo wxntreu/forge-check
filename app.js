@@ -1,4 +1,4 @@
-(function runForgeAppV422() {
+(function runForgeAppV430() {
     const $ = id => document.getElementById(id);
     const escHtml = s => String(s || '').replace(/[&<>"']/g, c => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -15,10 +15,12 @@
     const IDB_NAME = 'forge-check-db';
     const IDB_STORE = 'kv';
 
-    const CAMP_MIN_DELTA = 0.005;   // 0.5 п. п. порог шума для кампании
-    const DUNG_MIN_DELTA = 0.0025;  // 0.25 п. п. порог шума для среднего по данжам
-    const BAL_MIN_DELTA = 0.004;    // 0.4 п. п. порог для режима 50/50
-    const ROW_MIN_DELTA = 0.001;    // 0.1 п. п. порог подсветки стрелок в таблице
+    const CAMP_MIN_DELTA = 0.005;      // 0.5 п. п. порог шума для кампании
+    const DUNG_MIN_DELTA = 0.0025;     // 0.25 п. п. порог шума для среднего по данжам
+    const BAL_MIN_DELTA = 0.004;       // 0.4 п. п. порог для режима 50/50
+    const ROW_MIN_DELTA = 0.001;       // 0.1 п. п. порог подсветки стрелок в таблице
+    const DUNG_VETO_AVG = -0.05;       // -5 п. п. средний обвал данжей для стоп-крана
+    const DUNG_VETO_SINGLE = -0.15;    // -15 п. п. провал одного активного данжа
 
     const SLOTS = {
       Belt: 'Пояс', Weapon: 'Оружие', Helmet: 'Шлем', Body: 'Броня',
@@ -125,6 +127,69 @@
     }
     window.ForgeNames = { petLabel: petDisplayLabel, mountName: mountDisplayName, PET_NAMES_RU, MOUNT_NAMES_RU };
 
+    function withScrollLock(fn) {
+      const sx = window.scrollX, sy = window.scrollY;
+      const bodyH = document.body.offsetHeight;
+      const root = $('profileEditor');
+      const scrollers = [];
+      if (root) {
+        [root, ...root.querySelectorAll('*')].forEach((el, idx) => {
+          if (el.scrollTop > 0 || el.scrollLeft > 0) {
+            scrollers.push({ idx, top: el.scrollTop, left: el.scrollLeft });
+          }
+        });
+      }
+      document.body.style.minHeight = bodyH + 'px';
+      let res;
+      try {
+        res = fn();
+      } finally {
+        const restore = () => {
+          const curRoot = $('profileEditor');
+          if (curRoot && scrollers.length) {
+            const all = [curRoot, ...curRoot.querySelectorAll('*')];
+            for (const s of scrollers) {
+              if (all[s.idx]) {
+                all[s.idx].scrollTop = s.top;
+                all[s.idx].scrollLeft = s.left;
+              }
+            }
+          }
+          window.scrollTo(sx, sy);
+        };
+        restore();
+        requestAnimationFrame(() => {
+          restore();
+          setTimeout(() => {
+            restore();
+            document.body.style.minHeight = '';
+          }, 60);
+        });
+      }
+      return res;
+    }
+    window.__fmWithScrollLock = withScrollLock;
+
+    function installEditorScrollGuard() {
+      const root = $('profileEditor');
+      if (!root || root.dataset.scrollGuarded) return;
+      root.dataset.scrollGuarded = '1';
+      let lockTimer = null;
+      const holdScroll = () => {
+        const sx = window.scrollX, sy = window.scrollY;
+        const bodyH = document.body.offsetHeight;
+        document.body.style.minHeight = bodyH + 'px';
+        clearTimeout(lockTimer);
+        requestAnimationFrame(() => window.scrollTo(sx, sy));
+        lockTimer = setTimeout(() => {
+          window.scrollTo(sx, sy);
+          document.body.style.minHeight = '';
+        }, 140);
+      };
+      root.addEventListener('pointerdown', holdScroll, true);
+      root.addEventListener('change', holdScroll, true);
+    }
+
     let libs = null;
     let state = null;
     let historyStack = [];
@@ -132,6 +197,7 @@
     let candidateSummary = '';
     let workerPool = null;
     let workersDisabled = false;
+    let tesseractPromise = null;
 
     function idbOpen() {
       return new Promise((resolve, reject) => {
@@ -164,7 +230,7 @@
       } catch {}
     }
 
-    function ensureV422Ui() {
+    function ensureV430Ui() {
       if (!$('gistRemoteBanner')) {
         const anchor = $('updateBanner') || $('rebuildBanner') || document.querySelector('.top');
         if (anchor) {
@@ -193,6 +259,16 @@
           mb.appendChild(lbl);
         }
       }
+      if (!$('ocrBar') && $('itemFields')) {
+        const bar = document.createElement('div');
+        bar.id = 'ocrBar';
+        bar.className = 'ocrbar';
+        bar.innerHTML =
+          '<button type="button" id="ocrItemBtn" class="secondary mini">📷 Заполнить со скриншота</button>' +
+          '<input type="file" id="ocrItemFile" accept="image/*" hidden>' +
+          '<small id="ocrStatus">Можно выбрать скрин ковки или вставить Ctrl+V</small>';
+        $('itemFields').insertAdjacentElement('beforebegin', bar);
+      }
       if (!$('longTermWarn') && $('reason')) {
         const w = document.createElement('div');
         w.id = 'longTermWarn';
@@ -200,6 +276,13 @@
         w.hidden = true;
         $('reason').insertAdjacentElement('afterend', w);
       }
+      ['f_c1', 'f_c2', 'f_ham', 'f_skl', 'f_egg', 'f_pot'].forEach(fid => {
+        const el = $(fid);
+        if (el) {
+          el.setAttribute('autocapitalize', 'off');
+          el.setAttribute('spellcheck', 'false');
+        }
+      });
     }
 
     function resetWorkers() {
@@ -415,7 +498,9 @@
       refreshHeader();
       renderHistory();
       renderAnalyticsStatic();
-      if (window.ForgeProfileEditor?.refresh) window.ForgeProfileEditor.refresh({ dirty });
+      if (window.ForgeProfileEditor?.refresh) {
+        withScrollLock(() => window.ForgeProfileEditor.refresh({ dirty }));
+      }
     }
 
     function pushHistoryEntry(entry) {
@@ -539,6 +624,7 @@
     function syncFormToTarget() {
       const kind = $('kind').value;
       $('itemFields').hidden = kind !== 'item';
+      if ($('ocrBar')) $('ocrBar').hidden = kind !== 'item';
       $('mountFields').hidden = kind !== 'mount';
       $('mountOpts').hidden = kind !== 'mount';
       $('singleStatFields').hidden = kind === 'pets' || kind === 'skills';
@@ -593,6 +679,252 @@
         $('current').textContent = 'Отметь навыки и уровни, которые хочешь сравнить с текущей тройкой.';
       }
       $('undo').hidden = historyStack.length === 0;
+    }
+
+    function matchSubstatText(raw) {
+      const s = String(raw || '').toLowerCase().replace(/ё/g, 'е').trim();
+      if (!s) return '';
+      if (s.includes('ближн')) return 'MeleeDamageMulti';
+      if (s.includes('дальн') && s.includes('атак')) return 'AttackRange';
+      if (s.includes('дальн')) return 'RangedDamageMulti';
+      if (s.includes('навык')) {
+        if (s.includes('леч') || s.includes('исцел')) return 'SkillHealthMulti';
+        if (s.includes('перезаряд') || s.includes('сокращ')) return 'SkillCooldownMulti';
+        return 'SkillDamageMulti';
+      }
+      if (s.includes('перезаряд')) return 'SkillCooldownMulti';
+      if (s.includes('кажд') || s.includes('5-й') || s.includes('5й')) return 'NthAttackDamageMulti';
+      if (s.includes('крит')) {
+        if (s.includes('сниж') || s.includes('уменьш')) return 'CriticalDamageReduction';
+        if (s.includes('шанс')) return 'CriticalChance';
+        return 'CriticalMulti';
+      }
+      if (s.includes('двойн')) return 'DoubleDamageChance';
+      if (s.includes('скорост')) {
+        if (s.includes('движ') || s.includes('передвиж')) return 'MoveSpeed';
+        return 'AttackSpeed';
+      }
+      if (s.includes('вампир')) return 'LifeSteal';
+      if (s.includes('реген')) return 'HealthRegen';
+      if (s.includes('блок')) return 'BlockChance';
+      if (s.includes('отраж')) return 'ReflectChance';
+      if (s.includes('здоров')) return 'HealthMulti';
+      if (s.includes('урон')) return 'DamageMulti';
+      return '';
+    }
+
+    function parseScreenshotItem(rawText) {
+      const text = String(rawText || '').replace(/ё/gi, 'е');
+      const low = text.toLowerCase();
+
+      let age = null;
+      const ageRules = [
+        [/первобыт/, 0], [/средневек/, 1], [/ранн/, 2], [/новое\s*время/, 3],
+        [/межзв/, 5], [/космос/, 4], [/мультивсел/, 6], [/квантов/, 7],
+        [/подземн/, 8], [/божествен/, 9]
+      ];
+      for (const [re, a] of ageRules) {
+        if (re.test(low)) { age = a; break; }
+      }
+
+      let slot = null;
+      let weaponIdx = null;
+      const weaponKeys = [
+        [4, 0, /бластер/], [4, 1, /робо[-\s]?меч/], [4, 2, /сабл/], [4, 3, /космическ\w*\s+оруж/], [4, 4, /космическ\w*\s+пистол/],
+        [5, 0, /двойн\w*\s+сабл/], [5, 1, /ионн/], [5, 2, /изобар|резак/], [5, 3, /свет\s+и\s+щит/], [5, 4, /плазм|винтовк/], [5, 5, /лучев/],
+        [6, 0, /проецир/], [6, 1, /копь/], [6, 2, /трезуб/], [6, 3, /виртуальн\w*\s+лук/], [6, 4, /виртуальн\w*\s+пистол/], [6, 5, /виртуальн\w*\s+меч/]
+      ];
+      for (const [wAge, wIdx, re] of weaponKeys) {
+        if (re.test(low)) {
+          slot = 'Weapon';
+          if (age === null) age = wAge;
+          if (age === wAge) weaponIdx = wIdx;
+          break;
+        }
+      }
+      if (!slot) {
+        if (/ножн|робо[-\s]?ног|сапог|ботин|обув|ускорител|понож/.test(low)) slot = 'Shoe';
+        else if (/шлем|каск|шапк|маск|корон|капюш/.test(low)) slot = 'Helmet';
+        else if (/брон|кирас|доспех|костюм|куртк|нагруд|панцир/.test(low)) slot = 'Body';
+        else if (/перчат|рукавиц|краг|наруч/.test(low)) slot = 'Gloves';
+        else if (/пояс|ремен/.test(low)) slot = 'Belt';
+        else if (/ожерел|амулет|кулон|медальон/.test(low)) slot = 'Necklace';
+        else if (/кольц|перстен/.test(low)) slot = 'Ring';
+        else if (/\bмеч\b|\bлук\b/.test(low)) slot = 'Weapon';
+      }
+
+      let level = null;
+      const lvlM = text.match(/(?:Ур|Yp|Lv)\.?\s*[:\-]?\s*(\d{1,3})/i);
+      if (lvlM) {
+        const n = Number(lvlM[1]);
+        if (n >= 1 && n <= 200) level = n;
+      }
+
+      const subs = [];
+      const addSub = (statId, rawVal) => {
+        if (!statId || !libs.secondaryStatLibrary?.[statId]) return;
+        const val = Number(String(rawVal).replace(',', '.'));
+        const maxVal = Math.round((libs.secondaryStatLibrary[statId].UpperRange || 1) * 10000) / 100;
+        if (Number.isFinite(val) && val > 0 && val <= maxVal && subs.length < 2) {
+          subs.push({ statId, value: val });
+        }
+      };
+
+      const pctFirstRe = /([+-]?\s*\d+(?:[.,]\d+)?)\s*%\s*([^\n\r\d+▲▼△▽]{3,34})/g;
+      let m;
+      while ((m = pctFirstRe.exec(text)) !== null) {
+        addSub(matchSubstatText(m[2]), m[1].replace(/\s+/g, ''));
+      }
+      if (!subs.length) {
+        const labelFirstRe = /([А-Яа-яЁёA-Za-z\s-]{4,28})\s*[:+]?\s*(\d+(?:[.,]\d+)?)\s*%/g;
+        while ((m = labelFirstRe.exec(text)) !== null) {
+          addSub(matchSubstatText(m[1]), m[2]);
+        }
+      }
+
+      return { age, slot, weaponIdx, level, subs };
+    }
+
+    async function loadTesseract() {
+      if (window.Tesseract) return window.Tesseract;
+      if (!tesseractPromise) {
+        tesseractPromise = new Promise((resolve, reject) => {
+          const s = document.createElement('script');
+          s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+          s.onload = () => window.Tesseract ? resolve(window.Tesseract) : reject(new Error('Tesseract не загрузился'));
+          s.onerror = () => reject(new Error('Нет доступа к CDN для OCR'));
+          document.head.appendChild(s);
+        });
+      }
+      return tesseractPromise;
+    }
+
+    function imageToPreprocessedCanvas(img, cropBottomCard) {
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      const sx = cropBottomCard ? Math.round(w * 0.08) : 0;
+      const sy = cropBottomCard ? Math.round(h * 0.54) : 0;
+      const sw = cropBottomCard ? Math.round(w * 0.86) : w;
+      const sh = cropBottomCard ? Math.round(h * 0.23) : h;
+      const scale = sw < 900 ? 2 : 1.5;
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(sw * scale));
+      c.height = Math.max(1, Math.round(sh * scale));
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+      const id = ctx.getImageData(0, 0, c.width, c.height);
+      const d = id.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        const v = lum < 175 ? Math.max(0, lum * 0.65) : 255;
+        d[i] = d[i + 1] = d[i + 2] = v;
+      }
+      ctx.putImageData(id, 0, 0);
+      return c;
+    }
+
+    async function handleScreenshotFile(file) {
+      if (!file || !file.type.startsWith('image/')) return;
+      const statusEl = $('ocrStatus');
+      const btn = $('ocrItemBtn');
+      if (btn) btn.disabled = true;
+      if (statusEl) {
+        statusEl.className = 'neu';
+        statusEl.textContent = 'Загружаю OCR и читаю карточку...';
+      }
+      try {
+        const [Tesseract, img] = await Promise.all([
+          loadTesseract(),
+          new Promise((resolve, reject) => {
+            const url = URL.createObjectURL(file);
+            const im = new Image();
+            im.onload = () => { URL.revokeObjectURL(url); resolve(im); };
+            im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Не удалось открыть картинку')); };
+            im.src = url;
+          })
+        ]);
+
+        const isTallPhoneShot = (img.naturalHeight / Math.max(1, img.naturalWidth)) > 1.45;
+        let parsed = { age: null, slot: null, weaponIdx: null, level: null, subs: [] };
+
+        if (isTallPhoneShot) {
+          const cCrop = imageToPreprocessedCanvas(img, true);
+          const r1 = await Tesseract.recognize(cCrop, 'rus+eng');
+          parsed = parseScreenshotItem(r1?.data?.text || '');
+        }
+        if (!parsed.level || !parsed.subs.length) {
+          const cFull = imageToPreprocessedCanvas(img, false);
+          const r2 = await Tesseract.recognize(cFull, 'rus+eng');
+          const p2 = parseScreenshotItem(r2?.data?.text || '');
+          parsed = {
+            age: parsed.age ?? p2.age,
+            slot: parsed.slot ?? p2.slot,
+            weaponIdx: parsed.weaponIdx ?? p2.weaponIdx,
+            level: parsed.level ?? p2.level,
+            subs: parsed.subs.length ? parsed.subs : p2.subs
+          };
+        }
+
+        if ($('kind').value !== 'item') {
+          $('kind').value = 'item';
+          syncFormToTarget();
+        }
+        if (parsed.slot && [...$('slot').options].some(o => o.value === parsed.slot)) {
+          $('slot').value = parsed.slot;
+          syncFormToTarget();
+        }
+        if (parsed.age !== null && [...$('age').options].some(o => Number(o.value) === parsed.age)) {
+          $('age').value = String(parsed.age);
+          updateModels();
+        }
+        if ($('slot').value === 'Weapon' && parsed.weaponIdx !== null && [...$('model').options].some(o => Number(o.value) === parsed.weaponIdx)) {
+          $('model').value = String(parsed.weaponIdx);
+        }
+        if (parsed.level !== null) $('level').value = String(parsed.level);
+        if (parsed.subs[0]) {
+          $('stat').value = parsed.subs[0].statId;
+          $('roll').value = String(parsed.subs[0].value);
+        }
+        if (parsed.subs[1]) {
+          $('stat2').value = parsed.subs[1].statId;
+          $('roll2').value = String(parsed.subs[1].value);
+          $('roll2box').hidden = false;
+          $('clearStat2Btn').hidden = false;
+        } else {
+          $('stat2').value = '';
+          $('roll2box').hidden = true;
+          $('clearStat2Btn').hidden = true;
+        }
+
+        const parts = [
+          SLOTS[$('slot').value],
+          AGE_NAMES[Number($('age').value)] || '',
+          parsed.level ? `ур. ${parsed.level}` : 'уровень?',
+          parsed.subs.length ? parsed.subs.map(s => `${STAT_NAMES[s.statId] || s.statId} ${s.value}%`).join(' + ') : 'сабстат?'
+        ].filter(Boolean);
+
+        if (parsed.level && parsed.subs.length) {
+          if (statusEl) {
+            statusEl.className = 'pos';
+            statusEl.textContent = `✓ ${parts.join(' · ')}`;
+          }
+          $('form').requestSubmit();
+        } else {
+          if (statusEl) {
+            statusEl.className = 'neg';
+            statusEl.textContent = `Частично: ${parts.join(' · ')} — проверь поля и нажми «Проверить».`;
+          }
+        }
+      } catch (err) {
+        if (statusEl) {
+          statusEl.className = 'neg';
+          statusEl.textContent = 'Ошибка OCR: ' + err.message;
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     }
 
     function pairedStats(arr, minDelta = 0) {
@@ -670,8 +1002,10 @@
       const c2Max = c2.winsA === totalRuns && c2.winsB === totalRuns;
       const campMaxed = c1Max && c2Max;
       const primaryFight = c1Max ? c2 : c1;
-      const w1 = c1Max ? 0 : (c2Max ? 1 : 0.65);
-      const w2 = c1Max ? 1 : (c2Max ? 0 : 0.35);
+      const c2ProgressOnly = c2.useProg && c2.winsA === 0 && c2.winsB === 0;
+      const mixedCampScale = !c1Max && !c1.useProg && c2ProgressOnly;
+      const w1 = c1Max ? 0 : ((c2Max || mixedCampScale) ? 1 : 0.65);
+      const w2 = c1Max ? 1 : ((c2Max || mixedCampScale) ? 0 : 0.35);
       const campBlocks = Array.from({ length: nBlocks }, (_, b) =>
         w1 * (c1.useProg ? c1.progDiffs[b] : c1.winDiffs[b]) +
         w2 * (c2.useProg ? c2.progDiffs[b] : c2.winDiffs[b])
@@ -686,13 +1020,14 @@
       );
       const dungeons = pairedStats(dBlocks, DUNG_MIN_DELTA);
       const dMaxed = dItems.length > 0 && dActive.length === 0;
+      const worstDungeon = dPool.reduce((w, m) => (!w || m.active.mean < w.active.mean ? m : w), null);
       const balBlocks = Array.from({ length: nBlocks }, (_, b) => 0.5 * campBlocks[b] + 0.5 * dBlocks[b]);
       const balanced = pairedStats(balBlocks, BAL_MIN_DELTA);
-      return { c1, c2, campMaxed, dMaxed, primaryFight, primaryCamp, camp, dungeons, balanced };
+      return { c1, c2, campMaxed, dMaxed, mixedCampScale, primaryFight, primaryCamp, camp, dungeons, worstDungeon, balanced };
     }
 
     function decideVerdict({ summary, direct, mode }) {
-      const { c1, c2, campMaxed, dMaxed, primaryFight, primaryCamp, camp, dungeons, balanced } = summary;
+      const { c1, c2, campMaxed, dMaxed, mixedCampScale, primaryFight, primaryCamp, camp, dungeons, worstDungeon, balanced } = summary;
       const breakthrough = primaryFight.winsA === 0 && primaryFight.winsB >= 2;
       const lostBreakthrough = primaryFight.winsA >= 2 && primaryFight.winsB === 0;
       const primaryWorse = primaryCamp.down || lostBreakthrough;
@@ -701,21 +1036,30 @@
       const dungDeltaStr = (dungeons.mean >= 0 ? '+' : '') + fmt(100 * dungeons.mean, 1) + ' п. п.';
       const balDeltaStr = (balanced.mean >= 0 ? '+' : '') + fmt(100 * balanced.mean, 1) + ' п. п.';
 
+      const worstDrop = worstDungeon && worstDungeon.worse ? worstDungeon.active.mean : 0;
+      const severeDungeonDrop = dungeons.down && (dungeons.mean <= DUNG_VETO_AVG || worstDrop <= DUNG_VETO_SINGLE);
+      const worstNote = (worstDungeon && worstDungeon.worse && worstDungeon.active.mean <= DUNG_VETO_SINGLE)
+        ? `, сильнее всего «${worstDungeon.label}»: ${fmt(100 * worstDungeon.active.mean, 1)} п. п.`
+        : '';
+
       if (mode === 'dungeons') {
         if (dMaxed && campMaxed) {
           return direct
             ? { status: 'keep', title: 'Надеть', reason: 'И данжи, и кампания уже на 100%, но новый вариант строго сильнее текущего.' }
-            : { status: 'warn', title: 'Обнови этапы (100%)', reason: 'Все этапы уже проходятся на 100% — нажми «Найти новые этапы» или сдвинь этапы кнопками +1.' };
+            : { status: 'warn', suggestAutoStages: true, title: 'Обнови этапы (100%)', reason: 'Все этапы уже проходятся на 100% — нажми «Найти новые этапы» или сдвинь этапы кнопками +1.' };
         }
         if (dungeons.up) {
           return { status: 'keep', title: 'Надеть', reason: `Приоритет данжей: подземелья уверенно выросли (${dungDeltaStr}).` + (camp.down ? ` Кампания: ${campDeltaStr}.` : '') };
         }
         if (dungeons.down) {
-          return { status: 'sell', title: 'Продать', reason: `Приоритет данжей: подземелья просели (${dungDeltaStr}).` + (camp.up ? ' Прирост кампании не перекрывает просадку данжей.' : '') };
+          return { status: 'sell', title: 'Продать', reason: `Приоритет данжей: подземелья просели (${dungDeltaStr}${worstNote}).` + (camp.up ? ' Прирост кампании не перекрывает просадку данжей.' : '') };
         }
         if (!campMaxed) {
           if (primaryWorse || camp.down) return { status: 'sell', title: 'Продать', reason: `В данжах разницы нет, но кампания просела (${campDeltaStr}).` };
           if (camp.up || primaryCleanWin || breakthrough) return { status: 'keep', title: 'Надеть', reason: `В данжах разницы нет, но кампания выросла (${campDeltaStr}).` };
+          if (mixedCampScale && c2.better && !c1.worse && c1.active.mean >= -0.001) {
+            return { status: 'keep', title: 'Надеть', reason: `В данжах и на «${c1.label}» без потерь, вырос прогресс по HP на «${c2.label}» (${c2.deltaText}).` };
+          }
         }
         return direct
           ? { status: 'keep', title: 'Надеть', reason: 'Бои в пределах порога, но новый вариант напрямую улучшает текущий без потерь.' }
@@ -726,13 +1070,13 @@
         if (campMaxed && dMaxed) {
           return direct
             ? { status: 'keep', title: 'Надеть', reason: 'Все этапы на 100%, но новый вариант строго сильнее текущего.' }
-            : { status: 'warn', title: 'Обнови этапы (100%)', reason: 'Все этапы уже на 100% — нажми «Найти новые этапы» и проверь снова.' };
+            : { status: 'warn', suggestAutoStages: true, title: 'Обнови этапы (100%)', reason: 'Все этапы уже на 100% — нажми «Найти новые этапы» и проверь снова.' };
         }
         if (balanced.up) {
           return { status: 'keep', title: 'Надеть', reason: `Режим 50/50: суммарный прирост ${balDeltaStr} (кампания ${campDeltaStr}, данжи ${dungDeltaStr}).` };
         }
         if (balanced.down) {
-          return { status: 'sell', title: 'Продать', reason: `Режим 50/50: суммарная просадка ${balDeltaStr} (кампания ${campDeltaStr}, данжи ${dungDeltaStr}).` };
+          return { status: 'sell', title: 'Продать', reason: `Режим 50/50: суммарная просадка ${balDeltaStr} (кампания ${campDeltaStr}, данжи ${dungDeltaStr}${worstNote}).` };
         }
         if (breakthrough && !dungeons.down) {
           return { status: 'keep', title: 'Надеть', reason: `Пробит 0% на «${primaryFight.label}» (${primaryFight.winsB}/512 побед) без просадки данжей.` };
@@ -740,15 +1084,17 @@
         if (lostBreakthrough && !dungeons.up) {
           return { status: 'sell', title: 'Продать', reason: `Теряется проход на «${primaryFight.label}» (${primaryFight.winsA}/512 → 0/512).` };
         }
+        if (mixedCampScale && c2.better && !c1.worse && c1.active.mean >= -0.001 && !dungeons.down) {
+          return { status: 'keep', title: 'Надеть', reason: `Баланс без потерь, вырос прогресс по HP на «${c2.label}» (${c2.deltaText}).` };
+        }
         return direct
           ? { status: 'keep', title: 'Надеть', reason: 'Баланс 50/50 в пределах порога, но новый вариант напрямую лучше без потерь.' }
           : { status: 'sell', title: 'Продать', reason: `Режим 50/50: значимого перевеса нет (кампания ${campDeltaStr}, данжи ${dungDeltaStr}).` };
       }
 
-      // Default: campaign -> dungeons (с порогом 0.5 п. п.)
       if (campMaxed) {
         if (direct) return { status: 'keep', title: 'Надеть', reason: 'Оба этапа кампании уже проходятся на 100%, но новый вариант строго сильнее текущего.' };
-        return { status: 'warn', title: 'Обнови этапы кампании (100%)', reason: 'Обе сборки уже выигрывают 100% на обоих этапах кампании — симуляция не видит разницы. Нажми «Найти новые этапы» ниже и проверь снова.' };
+        return { status: 'warn', suggestAutoStages: true, title: 'Обнови этапы кампании (100%)', reason: 'Обе сборки уже выигрывают 100% на обоих этапах кампании — симуляция не видит разницы. Нажми «Найти новые этапы» ниже и проверь снова.' };
       }
       if (primaryWorse) {
         const why = lostBreakthrough ? `теряется проход (${primaryFight.winsA}/512 → 0/512)` : primaryFight.deltaText;
@@ -758,11 +1104,31 @@
         };
       }
       if (camp.up || primaryCleanWin) {
+        const campGain = Math.max(camp.mean, primaryCamp.mean, 0);
+        const collapseRatio = Math.abs(dungeons.mean) / Math.max(0.005, campGain);
+        const pureZeroChip = primaryFight.useProg && primaryFight.winsB === 0;
+        if (!breakthrough && severeDungeonDrop && collapseRatio >= 3) {
+          if (campGain < 0.015 || (pureZeroChip && collapseRatio >= 5)) {
+            return {
+              status: 'sell', title: 'Продать',
+              reason: (pureZeroChip
+                ? `Сдвиг только по HP врагов на 0% этапе (${campDeltaStr}) не окупает обвал подземелий (${dungDeltaStr}${worstNote}).`
+                : `Небольшой плюс кампании (${campDeltaStr}) не окупает обвал подземелий (${dungDeltaStr}${worstNote}).`)
+            };
+          }
+          if (campGain < 0.05 || pureZeroChip) {
+            return {
+              status: 'warn', suggestAutoStages: false, title: 'Спорно (обвал данжей)',
+              reason: `Кампания растёт (${campDeltaStr}), но подземелья сильно проседают (${dungDeltaStr}${worstNote}). Надевай, только если готов пожертвовать фармом данжей ради кампании.`
+            };
+          }
+        }
+        const dungCaveat = severeDungeonDrop ? ` Осторожно: подземелья просели (${dungDeltaStr}${worstNote}).` : '';
         return {
           status: 'keep', title: 'Надеть',
-          reason: breakthrough
+          reason: (breakthrough
             ? `Кампания уверенно усиливается (${campDeltaStr}), плюс пробит 0% на «${primaryFight.label}» (${primaryFight.winsB}/512 побед).`
-            : `Уверенный рост в кампании (${campDeltaStr}).`
+            : `Уверенный рост в кампании (${campDeltaStr}).`) + dungCaveat
         };
       }
       if (camp.down) {
@@ -772,13 +1138,20 @@
         };
       }
       if (breakthrough) {
-        return { status: 'keep', title: 'Надеть', reason: `На этапе «${primaryFight.label}» пробит 0% (${primaryFight.winsB}/512 побед) без просадки по урону.` };
+        const dungCaveat = severeDungeonDrop ? ` Осторожно: подземелья просели (${dungDeltaStr}${worstNote}).` : '';
+        return { status: 'keep', title: 'Надеть', reason: `На этапе «${primaryFight.label}» пробит 0% (${primaryFight.winsB}/512 побед) без просадки по урону.` + dungCaveat };
       }
       if (dungeons.up) {
         return { status: 'keep', title: 'Надеть', reason: `В кампании значимой разницы нет (${campDeltaStr}), но подземелья уверенно выросли (${dungDeltaStr}).` };
       }
       if (dungeons.down) {
-        return { status: 'sell', title: 'Продать', reason: `В кампании значимого прироста нет (${campDeltaStr}), а подземелья просели (${dungDeltaStr}).` };
+        const paperNote = (mixedCampScale && c2.better)
+          ? ` Сдвиг только по HP врагов на 0% этапе «${c2.label}» (${c2.deltaText}) не перекрывает просадку данжей.`
+          : '';
+        return { status: 'sell', title: 'Продать', reason: `В кампании значимого прироста нет (${campDeltaStr}), а подземелья просели (${dungDeltaStr}${worstNote}).${paperNote}` };
+      }
+      if (mixedCampScale && c2.better && !c1.worse && c1.active.mean >= -0.001) {
+        return { status: 'keep', title: 'Надеть', reason: `На «${c1.label}» и в данжах без потерь, при этом вырос прогресс по HP врагов на «${c2.label}» (${c2.deltaText}).` };
       }
       if (direct) {
         return { status: 'keep', title: 'Надеть', reason: 'Бои в пределах погрешности, но новый вариант напрямую улучшает текущий без потерь.' };
@@ -867,12 +1240,13 @@
 
       const mode = state.priorityMode || 'campaign';
       const dec = decideVerdict({ summary, direct, mode });
-      const longTermWarning = (target.kind === 'item' && dec.status === 'keep')
+      const longTermWarning = (target.kind === 'item' && (dec.status === 'keep' || (dec.status === 'warn' && !dec.suggestAutoStages)))
         ? checkLongTermRisk(p.items?.[target.slot], q.items?.[target.slot])
         : '';
 
       return {
-        status: dec.status, title: dec.title, reason: dec.reason + styleWarning, longTermWarning,
+        status: dec.status, title: dec.title, reason: dec.reason + styleWarning,
+        suggestAutoStages: !!dec.suggestAutoStages, longTermWarning, mixedCampScale: summary.mixedCampScale,
         fightMetrics, camp: summary.camp, dungeons: summary.dungeons, balanced: summary.balanced, before, after
       };
     }
@@ -1001,12 +1375,14 @@
             const progSt = pairedStats(rec.progDiffs, ROW_MIN_DELTA);
             const maxWins = Math.max(rec.winsA, rec.winsB);
             const useProg = (rec.winsA === 0 && rec.winsB === 0) || (maxWins <= 5 && !winSt.up && !winSt.down);
-            const st = useProg ? progSt : winSt;
+            const active = useProg ? progSt : winSt;
+            const deltaPp = 100 * active.mean;
             return {
-              ...rec, useProg, better: st.up, worse: st.down,
+              ...rec, useProg, active, better: active.up, worse: active.down,
               winRateA: (100 * rec.winsA) / totalRuns, winRateB: (100 * rec.winsB) / totalRuns,
               progA: (100 * rec.progSumA) / totalRuns, progB: (100 * rec.progSumB) / totalRuns,
-              deltaPp: 100 * st.mean
+              deltaPp,
+              deltaText: (deltaPp >= 0 ? '+' : '') + fmt(deltaPp, 1) + (useProg ? ' п. п. HP врагов' : ' п. п. побед')
             };
           });
           const summary = summarizeMetrics(fightMetrics, nBlocks, totalRuns);
@@ -1030,12 +1406,19 @@
         const campStr = (best.camp.mean >= 0 ? '+' : '') + fmt(100 * best.camp.mean, 1) + ' п. п.';
 
         if (!best.beatsCurrent) {
-          panel.dataset.status = best.dec.status === 'warn' ? 'warn' : 'sell';
-          $('verdict').textContent = best.dec.status === 'warn' ? best.dec.title : 'Оставить текущий состав';
-          $('reason').textContent = (best.dec.status === 'warn'
+          const isWarn = best.dec.status === 'warn';
+          panel.dataset.status = isWarn ? 'warn' : 'sell';
+          $('verdict').textContent = isWarn ? best.dec.title : 'Оставить текущий состав';
+          $('reason').textContent = (isWarn
             ? best.dec.reason
-            : 'Ни одна новая комбинация не даёт значимого прироста (≥ 0,5 п. п.).') + lvlNote;
-          $('inlineAutoStages').hidden = best.dec.status !== 'warn';
+            : 'Ни одна новая комбинация не даёт чистого прироста без обвала данжей.') + lvlNote;
+          $('inlineAutoStages').hidden = !best.dec.suggestAutoStages;
+          if (isWarn && !best.dec.suggestAutoStages) {
+            candidateProfile = best.qApply;
+            candidateSummary = `${historyKind}: ${campStr}`;
+            $('apply').textContent = applyBtnText;
+            $('apply').hidden = false;
+          }
         } else {
           panel.dataset.status = 'keep';
           $('verdict').textContent = 'Найдена связка сильнее';
@@ -1068,7 +1451,7 @@
 
         pushHistoryEntry({
           target: historyKind,
-          verdict: best.beatsCurrent ? 'Надеть' : 'Оставить',
+          verdict: best.beatsCurrent ? 'Надеть' : (best.dec.status === 'warn' ? best.dec.title : 'Оставить'),
           delta: `Кампания ${campStr}, DPS${fmtDeltaPct(before.realTotalDps, best.after.realTotalDps)}`
         });
       } catch (err) {
@@ -1338,7 +1721,7 @@
     }
 
     function parseStage(str) {
-      const m = String(str || '').trim().match(/^(\d+)\s*[-‑–:]\s*(\d+)$/);
+      const m = String(str || '').trim().match(/^(\d+)\s*[-‑–—−:.,/\s]+\s*(\d+)$/);
       return m ? { tier: Number(m[1]), stage: Number(m[2]) } : null;
     }
 
@@ -1786,7 +2169,7 @@
 
         $('bootMsg').hidden = true;
         $('appRoot').hidden = false;
-        ensureV422Ui();
+        ensureV430Ui();
 
         const gistCfg = loadGistCfg();
         $('gistToken').value = gistCfg.token || '';
@@ -1805,13 +2188,21 @@
             getLibs: () => libs,
             syncPush: syncGistPush,
             syncPull: syncGistPull,
-            onChange: () => { persistState({ dirty: true }); syncFormToTarget(); checkEngineHealth(); hide(); },
+            onChange: () => {
+              withScrollLock(() => {
+                persistState({ dirty: true });
+                syncFormToTarget();
+                checkEngineHealth();
+                hide();
+              });
+            },
             pushSnapshot: () => {
               historyStack.push(structuredClone(state.profile));
               if (historyStack.length > 25) historyStack.shift();
               $('undo').hidden = historyStack.length === 0;
             }
           });
+          installEditorScrollGuard();
         }
         checkGistFreshness();
       } catch (err) {
@@ -1831,6 +2222,24 @@
           persistState({ dirty: true });
           hide();
         };
+      }
+      if ($('ocrItemBtn') && $('ocrItemFile')) {
+        $('ocrItemBtn').onclick = () => $('ocrItemFile').click();
+        $('ocrItemFile').onchange = e => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) handleScreenshotFile(f);
+        };
+        document.addEventListener('paste', e => {
+          if ($('kind').value !== 'item') return;
+          const items = e.clipboardData?.items || [];
+          for (const it of items) {
+            if (it.type && it.type.startsWith('image/')) {
+              const file = it.getAsFile();
+              if (file) { e.preventDefault(); handleScreenshotFile(file); break; }
+            }
+          }
+        });
       }
 
       $('kind').onchange = () => { hide(); syncFormToTarget(); };
@@ -1989,7 +2398,7 @@
           panel.dataset.status = r.status;
           $('verdict').textContent = r.title;
           $('reason').textContent = r.reason;
-          $('inlineAutoStages').hidden = r.status !== 'warn';
+          $('inlineAutoStages').hidden = !r.suggestAutoStages;
 
           const ltEl = $('longTermWarn');
           if (ltEl) {
@@ -2013,8 +2422,9 @@
           }).join('');
           $('table').innerHTML = '<tr><th>Бой</th><th>Сейчас</th><th>Замена</th><th>Сдвиг</th></tr>' + rowsHtml;
           bindStageBumpButtons();
+          const campScope = r.mixedCampScale ? 'гл. этап, порог 0,5 п.п.' : 'порог 0,5 п.п.';
           $('diff').textContent =
-            `Кампания (порог 0,5 п.п.): ${r.camp.mean >= 0 ? '+' : ''}${fmt(100 * r.camp.mean, 2)} ± ${fmt(100 * r.camp.band, 2)} п. п. · ` +
+            `Кампания (${campScope}): ${r.camp.mean >= 0 ? '+' : ''}${fmt(100 * r.camp.mean, 2)} ± ${fmt(100 * r.camp.band, 2)} п. п. · ` +
             `Данжи: ${r.dungeons.mean >= 0 ? '+' : ''}${fmt(100 * r.dungeons.mean, 2)} ± ${fmt(100 * r.dungeons.band, 2)} п. п. · ${sec} с`;
           $('statsbox').innerHTML =
             `<span>Урон: <b>${fmtInt(r.before.totalDamage)} → ${fmtInt(r.after.totalDamage)}</b>${fmtDeltaPct(r.before.totalDamage, r.after.totalDamage)}</span>` +
@@ -2057,6 +2467,7 @@
         }
       };
       $('fightsSave').onclick = () => {
+        const inputs = ['f_c1', 'f_c2', 'f_ham', 'f_skl', 'f_egg', 'f_pot'];
         const parsed = [
           { ...state.fights[0], ...parseStage($('f_c1').value), diff: Number($('f_c1_diff').value) },
           { ...state.fights[1], ...parseStage($('f_c2').value), diff: Number($('f_c2_diff').value) },
@@ -2065,9 +2476,20 @@
           { ...state.fights[4], ...parseStage($('f_egg').value) },
           { ...state.fights[5], ...parseStage($('f_pot').value) }
         ];
-        const bad = parsed.find(f => !f.tier || !validateFightRow(f));
-        if (bad) { alert(`Этап «${bad.title}» задан неверно (формат: 9-3, 5-9).`); return; }
+        for (let i = 0; i < parsed.length; i++) {
+          const f = parsed[i];
+          const raw = $(inputs[i]).value;
+          if (!f.tier || !f.stage) {
+            alert(`Этап «${f.title}»: не удалось распознать «${raw}». Введи два числа через дефис (например: 9-7).`);
+            return;
+          }
+          if (!validateFightRow(f)) {
+            alert(`Этап «${f.title}»: этап ${f.tier}-${f.stage} не найден в текущей базе (${state.libsVersion}). Проверь номер (этап от 1 до 10) или обнови базу игры ниже.`);
+            return;
+          }
+        }
         state.fights = parsed;
+        renderFightsSettings();
         persistState({ dirty: true });
         hide();
         $('stagesStatus').textContent = 'Этапы сохранены.';
