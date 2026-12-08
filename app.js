@@ -1,4 +1,4 @@
-(function runForgeAppV430() {
+(function runForgeAppV440() {
     const $ = id => document.getElementById(id);
     const escHtml = s => String(s || '').replace(/[&<>"']/g, c => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -230,7 +230,7 @@
       } catch {}
     }
 
-    function ensureV430Ui() {
+    function ensureV440Ui() {
       if (!$('gistRemoteBanner')) {
         const anchor = $('updateBanner') || $('rebuildBanner') || document.querySelector('.top');
         if (anchor) {
@@ -258,6 +258,60 @@
             '</select>';
           mb.appendChild(lbl);
         }
+      }
+      if ($('kind')) {
+        const kindEl = $('kind');
+        if (![...kindEl.options].some(o => o.value === 'mounts')) {
+          const opt = new Option('Маунты (перебор)', 'mounts');
+          const singleMountOpt = [...kindEl.options].find(o => o.value === 'mount');
+          if (singleMountOpt && singleMountOpt.nextSibling) kindEl.insertBefore(opt, singleMountOpt.nextSibling);
+          else kindEl.add(opt);
+        }
+        if (![...kindEl.options].some(o => o.value === 'fairy')) {
+          kindEl.add(new Option('Фея (перебор)', 'fairy'));
+        }
+      }
+      if (!$('mountsPoolBox') && $('petsPoolBox')) {
+        const box = document.createElement('div');
+        box.id = 'mountsPoolBox';
+        box.className = 'box';
+        box.hidden = true;
+        box.innerHTML =
+          '<div id="activeMountBox" style="margin-bottom:8px"></div>' +
+          '<div class="row">' +
+          '<label>Редкость выпавшего <select id="dropMountRarity"></select></label>' +
+          '<label>Модель <select id="dropMountModel"></select></label>' +
+          '<label>Уровень <input id="dropMountLevel" type="number" min="1" max="100" value="1" class="autoselect"></label>' +
+          '</div>' +
+          '<div class="row">' +
+          '<label>Сабстат 1 <select id="dropMountStat1"></select></label>' +
+          '<label id="dropMountRoll1box">Процент 1 (%) <input id="dropMountRoll1" type="text" inputmode="decimal" placeholder="15.0" class="autoselect"></label>' +
+          '<label>Сабстат 2 <select id="dropMountStat2"></select></label>' +
+          '<label id="dropMountRoll2box" hidden>Процент 2 (%) <input id="dropMountRoll2" type="text" inputmode="decimal" placeholder="10.0" class="autoselect"></label>' +
+          '</div>' +
+          '<div class="actions">' +
+          '<button type="button" id="addDropMountBtn" class="secondary mini">+ Добавить на скамейку</button>' +
+          '<button type="button" id="clearDropMountsBtn" class="secondary mini">Очистить скамейку</button>' +
+          '</div>' +
+          '<div id="droppedMountsList" style="margin-top:8px"></div>' +
+          '<label class="checkinline"><input type="checkbox" id="mountsIncludeActive" checked> Учитывать текущего надетого маунта</label>' +
+          '<label class="checkinline"><input type="checkbox" id="mountsEqualizeLevel" checked> Перенести уровень текущего маунта (сравнить на равном ур.)</label>' +
+          '<div class="actions"><button type="button" id="runMountsOptBtn">Подобрать лучшего маунта</button></div>';
+        $('petsPoolBox').insertAdjacentElement('afterend', box);
+      }
+      if (!$('fairyPoolBox') && $('skillsPoolBox')) {
+        const fbox = document.createElement('div');
+        fbox.id = 'fairyPoolBox';
+        fbox.className = 'box';
+        fbox.hidden = true;
+        fbox.innerHTML =
+          '<div id="activeFairySummary" style="margin-bottom:8px;font-size:13.5px"></div>' +
+          '<div class="skillitem"><span><b>Lora</b> <small>(+урон каждой 5-й атаки)</small></span><label style="margin:0;width:110px">Ур. <input type="number" id="fairyLvlLora" min="1" max="20" value="1" class="autoselect" style="width:70px;margin:0;padding:4px 6px"></label></div>' +
+          '<div class="skillitem"><span><b>Mira</b> <small>(-входящий крит от КД)</small></span><label style="margin:0;width:110px">Ур. <input type="number" id="fairyLvlMira" min="1" max="20" value="1" class="autoselect" style="width:70px;margin:0;padding:4px 6px"></label></div>' +
+          '<div class="skillitem"><span><b>Tira</b> <small>(+урон от % здоровья)</small></span><label style="margin:0;width:110px">Ур. <input type="number" id="fairyLvlTira" min="1" max="20" value="1" class="autoselect" style="width:70px;margin:0;padding:4px 6px"></label></div>' +
+          '<label class="checkinline"><input type="checkbox" id="fairyIncludeNone" checked> Также проверить вариант «Без феи»</label>' +
+          '<div class="actions"><button type="button" id="runFairyOptBtn">Сравнить фей на текущем билде</button></div>';
+        $('skillsPoolBox').insertAdjacentElement('afterend', fbox);
       }
       if (!$('ocrBar') && $('itemFields')) {
         const bar = document.createElement('div');
@@ -447,6 +501,13 @@
       return out.length ? out : [{ id: 0, rad: 0.6, off: '0,0' }];
     }
 
+    function mountModelsForRarity(rarity) {
+      return mountRowsForRarity(rarity).map(r => [
+        r.id,
+        `${mountDisplayName(rarity, r.id)}${r.rad ? ' · радиус ' + fmt(r.rad, 2) : ''}`
+      ]);
+    }
+
     function petModelsForRarity(rarity) {
       const out = [];
       for (const [k, v] of Object.entries(libs.petLibrary || {})) {
@@ -479,6 +540,13 @@
       return `${idxLabel ? idxLabel + ' · ' : ''}${rName} · ${mLabel} · ур. ${pet.level} · ${formatItemSubs(pet)}`;
     }
 
+    function mountShortLabel(m, idxLabel) {
+      const rName = RARITY_RU[m.rarity] || m.rarity;
+      const mid = Number(m.id) || 0;
+      const mName = mountDisplayName(m.rarity, mid);
+      return `${idxLabel ? idxLabel + ' · ' : ''}${rName} · ${mName} · ур. ${m.level} · ${formatItemSubs(m)}`;
+    }
+
     function fightLabel(f) {
       const d = f.type === 'main' && f.diff > 0 ? ` (${DIFF_SHORT[f.diff] || ('Сл.' + f.diff)})` : '';
       const short = { c1: 'Кампания', c2: 'Кампания', ham: 'Вор молотов', skl: 'Навыки', egg: 'Яйца', pot: 'Зомби-натиск' }[f.key] || f.title;
@@ -486,6 +554,7 @@
     }
 
     function options(id, entries) {
+      if (!$(id)) return;
       $(id).replaceChildren(...entries.map(([value, label]) => new Option(label, value)));
     }
 
@@ -523,14 +592,20 @@
       const curStat2 = $('stat2').value;
       options('slot', Object.entries(SLOTS));
       options('age', availableAges().map(a => [a, AGE_NAMES[a] || ('Эпоха ' + (a + 1))]));
+      const mountRars = availableRarities(libs.mountUpgradeLibrary).map(r => [r, RARITY_RU[r] || r]);
       const petRars = availableRarities(libs.petUpgradeLibrary).map(r => [r, RARITY_RU[r] || r]);
-      options('mountRarity', availableRarities(libs.mountUpgradeLibrary).map(r => [r, RARITY_RU[r] || r]));
+      options('mountRarity', mountRars);
+      options('dropMountRarity', mountRars);
+      if (mountRars.some(x => x[0] === 'Rare')) $('dropMountRarity').value = 'Rare';
+      options('dropMountModel', mountModelsForRarity($('dropMountRarity').value));
       options('dropPetRarity', petRars);
       if (petRars.some(x => x[0] === 'Epic')) $('dropPetRarity').value = 'Epic';
       options('dropPetModel', petModelsForRarity($('dropPetRarity').value));
       const subs = availableSubstats();
       options('dropPetStat1', [...subs, ['', 'Без сабстата']]);
       options('dropPetStat2', [['', 'Нет'], ...subs]);
+      options('dropMountStat1', [...subs, ['', 'Без сабстата']]);
+      options('dropMountStat2', [['', 'Нет'], ...subs]);
       options('stat', subs);
       options('stat2', [['', 'Нет (1 сабстат)'], ...subs]);
       if ([...$('slot').options].some(o => o.value === curSlot)) $('slot').value = curSlot;
@@ -538,6 +613,8 @@
       if (curStat2 && [...$('stat2').options].some(o => o.value === curStat2)) $('stat2').value = curStat2;
       $('dropPetRoll1box').hidden = !$('dropPetStat1').value;
       $('dropPetRoll2box').hidden = !$('dropPetStat2').value;
+      if ($('dropMountRoll1box')) $('dropMountRoll1box').hidden = !$('dropMountStat1').value;
+      if ($('dropMountRoll2box')) $('dropMountRoll2box').hidden = !$('dropMountStat2').value;
       $('clearStat2Btn').hidden = !$('stat2').value;
       if ($('priorityMode')) $('priorityMode').value = state.priorityMode || 'campaign';
     }
@@ -590,6 +667,49 @@
       });
     }
 
+    function renderActiveMountBox() {
+      const box = $('activeMountBox');
+      if (!box) return;
+      const m = state.profile.mount?.active;
+      box.innerHTML = m
+        ? `<div class="petrow"><span><b>Надет сейчас:</b> ${escHtml(mountShortLabel(m))}</span></div>`
+        : '<div class="petrow"><small>Активный маунт не задан.</small></div>';
+    }
+
+    function renderDroppedMountsBox() {
+      const box = $('droppedMountsList');
+      if (!box) return;
+      const list = state.droppedMounts || [];
+      if (!list.length) {
+        box.innerHTML = '<div class="petrow"><small>Скамейка пуста. Добавь выпавших маунтов — список сохраняется автоматически.</small></div>';
+        return;
+      }
+      box.innerHTML = list.map((m, i) =>
+        `<div class="petrow"><span><b>Выпал #${i + 1}:</b> ${escHtml(mountShortLabel(m))}</span><button type="button" class="secondary mini delmount" data-i="${i}">Удалить</button></div>`
+      ).join('');
+      box.querySelectorAll('.delmount').forEach(btn => {
+        btn.onclick = () => {
+          state.droppedMounts.splice(Number(btn.dataset.i), 1);
+          persistState({ dirty: true });
+          renderDroppedMountsBox();
+          syncFormToTarget();
+          hide();
+        };
+      });
+    }
+
+    function renderFairyPoolBox() {
+      const box = $('fairyPoolBox');
+      if (!box) return;
+      const cur = state.profile.misc?.fairy;
+      const curLvl = Math.max(1, Math.min(20, Number(cur?.level) || 1));
+      $('activeFairySummary').textContent = 'Сейчас: ' + (cur?.name ? `${cur.name} ур. ${curLvl} (${FAIRY_INFO[cur.name] || ''})` : 'Без феи');
+      ['Lora', 'Mira', 'Tira'].forEach(fn => {
+        const inp = $('fairyLvl' + fn);
+        if (inp && !inp.dataset.touched) inp.value = String(curLvl);
+      });
+    }
+
     function renderSkillsPoolBox() {
       const equipped = state.profile.skills?.equipped || [];
       const passives = state.profile.skills?.passives || {};
@@ -623,14 +743,17 @@
 
     function syncFormToTarget() {
       const kind = $('kind').value;
+      const isPoolMode = kind === 'pets' || kind === 'skills' || kind === 'mounts' || kind === 'fairy';
       $('itemFields').hidden = kind !== 'item';
       if ($('ocrBar')) $('ocrBar').hidden = kind !== 'item';
       $('mountFields').hidden = kind !== 'mount';
       $('mountOpts').hidden = kind !== 'mount';
-      $('singleStatFields').hidden = kind === 'pets' || kind === 'skills';
+      $('singleStatFields').hidden = isPoolMode;
       $('petsPoolBox').hidden = kind !== 'pets';
+      if ($('mountsPoolBox')) $('mountsPoolBox').hidden = kind !== 'mounts';
       $('skillsPoolBox').hidden = kind !== 'skills';
-      $('submit').hidden = kind === 'pets' || kind === 'skills';
+      if ($('fairyPoolBox')) $('fairyPoolBox').hidden = kind !== 'fairy';
+      $('submit').hidden = isPoolMode;
 
       if (kind === 'item') {
         const slot = $('slot').value;
@@ -663,6 +786,16 @@
         $('level').max = String(maxLvl);
         const mName = mountDisplayName(m.rarity, Number(m.id) || 0);
         $('current').textContent = `Надет маунт · ${RARITY_RU[m.rarity] || m.rarity} · ${mName} · ур. ${m.level} (макс. ${maxLvl}) · ${formatItemSubs(m)}`;
+      } else if (kind === 'mounts') {
+        const m = state.profile.mount?.active;
+        if ($('dropMountLevel')) {
+          $('dropMountLevel').max = String(maxLevelInUpgrade(libs.mountUpgradeLibrary, $('dropMountRarity').value));
+          if (!$('dropMountLevel').value) $('dropMountLevel').value = '1';
+        }
+        renderActiveMountBox();
+        renderDroppedMountsBox();
+        const curTxt = m ? `${mountDisplayName(m.rarity, Number(m.id) || 0)} ур.${m.level}` : 'не надет';
+        $('current').textContent = `Текущий маунт (${curTxt}) · на скамейке: ${(state.droppedMounts || []).length}`;
       } else if (kind === 'pets') {
         const active = state.profile.pets?.active || [];
         const maxLvl = maxLevelInUpgrade(libs.petUpgradeLibrary, $('dropPetRarity').value);
@@ -677,6 +810,9 @@
       } else if (kind === 'skills') {
         renderSkillsPoolBox();
         $('current').textContent = 'Отметь навыки и уровни, которые хочешь сравнить с текущей тройкой.';
+      } else if (kind === 'fairy') {
+        renderFairyPoolBox();
+        $('current').textContent = 'Задай уровни фей Lora, Mira и Tira, чтобы сравнить их на текущем билде.';
       }
       $('undo').hidden = historyStack.length === 0;
     }
@@ -1309,6 +1445,13 @@
       return q;
     }
 
+    function buildProfileWithMount(baseP, mountObj) {
+      const q = structuredClone(baseP);
+      q.mount = q.mount || { collection: {}, savedBuilds: [] };
+      q.mount.active = structuredClone(mountObj);
+      return q;
+    }
+
     async function runComboOptimizer({ combos, baseForTest, activeFights, curKey, onLabel, buildHeaderHtml, applyBtnText, lvlNote, historyKind }) {
       const panel = $('panel');
       panel.hidden = false;
@@ -1321,30 +1464,39 @@
       $('inlineAutoStages').hidden = true;
       candidateProfile = null;
 
-      const controls = [...$('form').elements, $('reset'), $('undo'), $('autoStagesBtn'), $('addDropPetBtn'), $('runPetsOptBtn'), $('runSkillsOptBtn')];
+      const controls = [
+        ...$('form').elements, $('reset'), $('undo'), $('autoStagesBtn'),
+        $('addDropPetBtn'), $('runPetsOptBtn'), $('runSkillsOptBtn'),
+        $('addDropMountBtn'), $('runMountsOptBtn'), $('runFairyOptBtn')
+      ];
       controls.forEach(x => { if (x) x.disabled = true; });
       const t0 = performance.now();
       const mode = state.priorityMode || 'campaign';
 
       try {
-        const fastTasks = combos.map(c => ({ cmd: 'fastCombo', profile: c.qSim, fights: activeFights, probe: 24 }));
-        const fastRes = await runWorkerTasks(
-          fastTasks,
-          t => {
-            const st = calculateStats(t.profile, libs);
-            const r1 = runFightSync(st, t.profile, t.fights[0], 1, t.probe);
-            const r2 = runFightSync(st, t.profile, t.fights[1], 1, t.probe);
-            return { score: (((r1.wins + r1.lostProgress) / t.probe) * 0.65 + ((r2.wins + r2.lostProgress) / t.probe) * 0.35) * 1000, dps: st.realTotalDps || 0, hp: st.totalHealth || 0 };
-          },
-          (done, total, th) => { $('verdict').textContent = `Быстрый отбор · ${done}/${total}` + (th > 1 ? ` (${th} п.)` : ''); }
-        );
+        let contenders;
+        if (combos.length <= 8) {
+          contenders = combos.filter(c => c.key !== curKey);
+        } else {
+          const fastTasks = combos.map(c => ({ cmd: 'fastCombo', profile: c.qSim, fights: activeFights, probe: 24 }));
+          const fastRes = await runWorkerTasks(
+            fastTasks,
+            t => {
+              const st = calculateStats(t.profile, libs);
+              const r1 = runFightSync(st, t.profile, t.fights[0], 1, t.probe);
+              const r2 = runFightSync(st, t.profile, t.fights[1], 1, t.probe);
+              return { score: (((r1.wins + r1.lostProgress) / t.probe) * 0.65 + ((r2.wins + r2.lostProgress) / t.probe) * 0.35) * 1000, dps: st.realTotalDps || 0, hp: st.totalHealth || 0 };
+            },
+            (done, total, th) => { $('verdict').textContent = `Быстрый отбор · ${done}/${total}` + (th > 1 ? ` (${th} п.)` : ''); }
+          );
+          const ranked = combos.map((c, i) => ({ ...c, ...fastRes[i] })).sort((a, b) => b.score - a.score || b.dps - a.dps);
+          contenders = ranked.filter(c => c.key !== curKey).slice(0, 5);
+        }
 
-        const ranked = combos.map((c, i) => ({ ...c, ...fastRes[i] })).sort((a, b) => b.score - a.score || b.dps - a.dps);
-        const contenders = ranked.filter(c => c.key !== curKey).slice(0, 5);
         if (!contenders.length) {
           panel.dataset.status = 'sell';
           $('verdict').textContent = 'Оставить текущий вариант';
-          $('reason').textContent = 'Нет новых уникальных комбинаций для сравнения с текущим составом.';
+          $('reason').textContent = 'Нет новых уникальных вариантов для сравнения с текущим составом.';
           return;
         }
 
@@ -1386,7 +1538,7 @@
             };
           });
           const summary = summarizeMetrics(fightMetrics, nBlocks, totalRuns);
-          const dec = decideVerdict({ summary, direct: false, mode });
+          const dec = decideVerdict({ summary, direct: !!cont.direct, mode });
           const beatsCurrent = dec.status === 'keep';
           evaluated.push({ ...cont, after, fightMetrics, ...summary, beatsCurrent, dec });
         }
@@ -1408,10 +1560,10 @@
         if (!best.beatsCurrent) {
           const isWarn = best.dec.status === 'warn';
           panel.dataset.status = isWarn ? 'warn' : 'sell';
-          $('verdict').textContent = isWarn ? best.dec.title : 'Оставить текущий состав';
+          $('verdict').textContent = isWarn ? best.dec.title : 'Оставить текущий вариант';
           $('reason').textContent = (isWarn
             ? best.dec.reason
-            : 'Ни одна новая комбинация не даёт чистого прироста без обвала данжей.') + lvlNote;
+            : 'Ни один новый вариант не даёт чистого прироста без обвала данжей.') + lvlNote;
           $('inlineAutoStages').hidden = !best.dec.suggestAutoStages;
           if (isWarn && !best.dec.suggestAutoStages) {
             candidateProfile = best.qApply;
@@ -1421,7 +1573,7 @@
           }
         } else {
           panel.dataset.status = 'keep';
-          $('verdict').textContent = 'Найдена связка сильнее';
+          $('verdict').textContent = 'Найден вариант сильнее';
           $('reason').textContent = onLabel(best, campStr) + lvlNote;
           candidateProfile = best.qApply;
           candidateSummary = `${historyKind}: ${campStr}`;
@@ -1440,9 +1592,9 @@
           return `<tr><td>${m.label}${bump}</td><td>${cell(m.winRateA, m.progA, m.winsA === 0)}</td><td>${cell(m.winRateB, m.progB, m.winsB === 0)}</td><td class="${cls}">${dText}</td></tr>`;
         }).join('');
 
-        $('table').innerHTML = buildHeaderHtml(best) + '<tr><th>Бой</th><th>Сейчас</th><th>Лучшая связка</th><th>Сдвиг</th></tr>' + rowsHtml;
+        $('table').innerHTML = buildHeaderHtml(best) + '<tr><th>Бой</th><th>Сейчас</th><th>Лучший вариант</th><th>Сдвиг</th></tr>' + rowsHtml;
         bindStageBumpButtons();
-        $('diff').textContent = `Проверено связок: ${combos.length} (полный тест топ-${contenders.length}) · Кампания: ${campStr} · ${sec} с`;
+        $('diff').textContent = `Проверено вариантов: ${combos.length} (полный тест топ-${contenders.length}) · Кампания: ${campStr} · ${sec} с`;
         $('statsbox').innerHTML =
           `<span>Урон: <b>${fmtInt(before.totalDamage)} → ${fmtInt(best.after.totalDamage)}</b>${fmtDeltaPct(before.totalDamage, best.after.totalDamage)}</span>` +
           `<span>DPS: <b>${fmtInt(before.realTotalDps)} → ${fmtInt(best.after.realTotalDps)}</b>${fmtDeltaPct(before.realTotalDps, best.after.realTotalDps)}</span>` +
@@ -1462,6 +1614,110 @@
         controls.forEach(x => { if (x) x.disabled = false; });
         syncFormToTarget();
       }
+    }
+
+    async function optimizeMounts() {
+      const includeActive = $('mountsIncludeActive')?.checked ?? true;
+      const equalizeLevel = $('mountsEqualizeLevel')?.checked ?? true;
+      const curM = state.profile.mount?.active;
+      const baseLvl = curM ? (Number(curM.level) || 1) : 1;
+      const pool = [];
+      if (includeActive && curM) pool.push({ tag: 'Текущий маунт', isCurrent: true, mount: curM });
+      (state.droppedMounts || []).forEach((mount, idx) => {
+        pool.push({ tag: `Выпал #${idx + 1}`, isCurrent: false, mount });
+      });
+      if (!pool.length) { alert('Добавь хотя бы одного выпавшего маунта на скамейку.'); return; }
+
+      const effLvlOf = m => {
+        const maxM = maxLevelInUpgrade(libs.mountUpgradeLibrary, m.rarity);
+        const own = Number(m.level) || 1;
+        return equalizeLevel ? Math.min(maxM, Math.max(own, baseLvl)) : own;
+      };
+      const mountSig = (m, lvl) => `${m.rarity}|${Number(m.id) || 0}|${lvl}|${JSON.stringify(m.secondaryStats || [])}`;
+      const curKey = curM ? mountSig(curM, effLvlOf(curM)) : 'none';
+
+      const seen = new Set();
+      const combos = [];
+      for (const item of pool) {
+        const lvl = effLvlOf(item.mount);
+        const key = mountSig(item.mount, lvl);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const realM = structuredClone(item.mount);
+        const simM = { ...realM, level: lvl };
+        combos.push({
+          item,
+          effLvl: lvl,
+          key,
+          qSim: buildProfileWithMount(state.profile, simM),
+          qApply: buildProfileWithMount(state.profile, equalizeLevel ? simM : realM)
+        });
+      }
+
+      const baseForTest = (curM && equalizeLevel)
+        ? buildProfileWithMount(state.profile, { ...curM, level: effLvlOf(curM) })
+        : state.profile;
+      const activeFights = state.fights.filter(f => f.type !== 'potion' || !!libs.potionDungeonBattleLibrary);
+
+      await runComboOptimizer({
+        combos,
+        baseForTest,
+        activeFights,
+        curKey,
+        historyKind: 'Подбор маунта',
+        lvlNote: equalizeLevel && curM ? ` Оценка с переносом уровня (ур. ${baseLvl}).` : ' Оценка по текущим уровням.',
+        applyBtnText: equalizeLevel && curM ? `Я надел этого маунта (ур. ${baseLvl})` : 'Я надел этого маунта в игре',
+        onLabel: (best, campStr) =>
+          `Лучший маунт [${best.item.tag}] — ${mountShortLabel({ ...best.item.mount, level: best.effLvl })} (${campStr} в кампании).`,
+        buildHeaderHtml: best =>
+          `<tr><td colspan="4" style="text-align:left;background:var(--subcard)"><b>Победитель [${escHtml(best.item.tag)}]:</b> ${escHtml(mountShortLabel({ ...best.item.mount, level: best.effLvl }))}</td></tr>`
+      });
+    }
+
+    async function optimizeFairyOnly() {
+      const includeNone = $('fairyIncludeNone')?.checked ?? true;
+      const curFairy = state.profile.misc?.fairy;
+      const curName = curFairy?.name || null;
+      const curLvl = curName ? Math.max(1, Math.min(20, Number(curFairy.level) || 1)) : 0;
+      const curKey = `${curName || 'none'}:${curLvl}`;
+
+      const candidates = [];
+      if (includeNone) candidates.push({ name: null, level: 0 });
+      for (const fn of ['Lora', 'Mira', 'Tira']) {
+        const lvl = Math.max(1, Math.min(20, Number($('fairyLvl' + fn)?.value) || 1));
+        candidates.push({ name: fn, level: lvl });
+      }
+
+      const combos = candidates.map(c => {
+        const q = structuredClone(state.profile);
+        q.misc = q.misc || {};
+        q.misc.fairy = { name: c.name, level: c.name ? c.level : (state.profile.misc?.fairy?.level || 1) };
+        return {
+          fairy: c.name,
+          fairyLvl: c.level,
+          key: `${c.name || 'none'}:${c.name ? c.level : 0}`,
+          qSim: q,
+          qApply: q
+        };
+      });
+
+      const activeFights = state.fights.filter(f => f.type !== 'potion' || !!libs.potionDungeonBattleLibrary);
+      await runComboOptimizer({
+        combos,
+        baseForTest: state.profile,
+        activeFights,
+        curKey,
+        historyKind: 'Подбор феи',
+        lvlNote: '',
+        applyBtnText: 'Я поставил эту фею в игре',
+        onLabel: (best, campStr) => best.fairy
+          ? `Лучшая фея: ${best.fairy} ур. ${best.fairyLvl} (${FAIRY_INFO[best.fairy] || ''}) · ${campStr} в кампании.`
+          : `Вариант «Без феи» показывает себя лучше (${campStr} в кампании).`,
+        buildHeaderHtml: best => {
+          const fText = best.fairy ? `${best.fairy} ур. ${best.fairyLvl} (${FAIRY_INFO[best.fairy] || ''})` : 'Без феи';
+          return `<tr><td colspan="4" style="text-align:left;background:var(--subcard)"><b>Лучший выбор:</b> ${escHtml(fText)}</td></tr>`;
+        }
+      });
     }
 
     async function optimizePets() {
@@ -2047,6 +2303,8 @@
         const { remote, remoteTs, updatedAtIso } = await fetchGistRemote(token, gistId);
         if (!remote?.profile?.items?.Weapon) throw new Error('Некорректный формат состояния в Gist.');
         state = { ...state, ...remote };
+        state.droppedPets = Array.isArray(state.droppedPets) ? state.droppedPets : [];
+        state.droppedMounts = Array.isArray(state.droppedMounts) ? state.droppedMounts : [];
         state.profileUpdatedAt = remoteTs || Date.now();
         saveGistCfg({ lastSyncedGistUpdatedAt: updatedAtIso || new Date().toISOString() });
         hideGistRemoteBanner();
@@ -2157,6 +2415,7 @@
           }
         } catch {}
         state.droppedPets = Array.isArray(state.droppedPets) ? state.droppedPets : [];
+        state.droppedMounts = Array.isArray(state.droppedMounts) ? state.droppedMounts : [];
         state.historyLog = Array.isArray(state.historyLog) ? state.historyLog : [];
         state.priorityMode = state.priorityMode || 'campaign';
 
@@ -2169,7 +2428,7 @@
 
         $('bootMsg').hidden = true;
         $('appRoot').hidden = false;
-        ensureV430Ui();
+        ensureV440Ui();
 
         const gistCfg = loadGistCfg();
         $('gistToken').value = gistCfg.token || '';
@@ -2295,6 +2554,65 @@
         syncFormToTarget();
         hide();
       };
+
+      if ($('dropMountStat1')) $('dropMountStat1').onchange = () => { $('dropMountRoll1box').hidden = !$('dropMountStat1').value; };
+      if ($('dropMountStat2')) $('dropMountStat2').onchange = () => { $('dropMountRoll2box').hidden = !$('dropMountStat2').value; };
+      if ($('dropMountRarity')) {
+        $('dropMountRarity').onchange = () => {
+          options('dropMountModel', mountModelsForRarity($('dropMountRarity').value));
+          $('dropMountLevel').max = String(maxLevelInUpgrade(libs.mountUpgradeLibrary, $('dropMountRarity').value));
+        };
+      }
+      if ($('addDropMountBtn')) {
+        $('addDropMountBtn').onclick = () => {
+          const rarity = $('dropMountRarity').value;
+          const id = Number($('dropMountModel').value) || 0;
+          const level = Number($('dropMountLevel').value);
+          const maxLvl = maxLevelInUpgrade(libs.mountUpgradeLibrary, rarity);
+          if (!Number.isInteger(level) || level < 1 || level > maxLvl) { alert(`Уровень от 1 до ${maxLvl}.`); return; }
+          const secondaryStats = [];
+          const s1 = $('dropMountStat1').value;
+          if (s1) {
+            const v1 = Number($('dropMountRoll1').value.trim().replace(',', '.'));
+            if (!Number.isFinite(v1) || v1 <= 0) { alert('Проверь процент 1-го сабстата.'); return; }
+            secondaryStats.push({ statId: s1, value: v1 });
+          }
+          const s2 = $('dropMountStat2').value;
+          if (s2) {
+            const v2 = Number($('dropMountRoll2').value.trim().replace(',', '.'));
+            if (!Number.isFinite(v2) || v2 <= 0) { alert('Проверь процент 2-го сабстата.'); return; }
+            secondaryStats.push({ statId: s2, value: v2 });
+          }
+          state.droppedMounts.push({ rarity, id, level, secondaryStats });
+          persistState({ dirty: true });
+          renderDroppedMountsBox();
+          syncFormToTarget();
+          hide();
+        };
+      }
+      if ($('clearDropMountsBtn')) {
+        $('clearDropMountsBtn').onclick = () => {
+          if (!state.droppedMounts.length || !confirm('Очистить скамейку выпавших маунтов?')) return;
+          state.droppedMounts = [];
+          persistState({ dirty: true });
+          renderDroppedMountsBox();
+          syncFormToTarget();
+          hide();
+        };
+      }
+
+      ['Lora', 'Mira', 'Tira'].forEach(fn => {
+        const inp = $('fairyLvl' + fn);
+        if (!inp) return;
+        inp.addEventListener('input', () => {
+          inp.dataset.touched = '1';
+          ['Lora', 'Mira', 'Tira'].forEach(other => {
+            const oInp = $('fairyLvl' + other);
+            if (oInp && !oInp.dataset.touched) oInp.value = inp.value;
+          });
+        });
+      });
+
       $('addExtraSkillSelect').onchange = () => {
         const id = $('addExtraSkillSelect').value;
         if (!id) return;
@@ -2305,13 +2623,21 @@
       };
 
       $('runPetsOptBtn').onclick = optimizePets;
+      if ($('runMountsOptBtn')) $('runMountsOptBtn').onclick = optimizeMounts;
+      if ($('runFairyOptBtn')) $('runFairyOptBtn').onclick = optimizeFairyOnly;
       $('runSkillsOptBtn').onclick = optimizeSkillsAndFairy;
       $('runSubstatRankBtn').onclick = runSubstatRanking;
       $('clearHistoryBtn').onclick = () => { state.historyLog = []; persistState({ dirty: false }); };
 
       $('form').oninput = e => {
         const id = e.target.id;
-        if (id === 'kind' || id === 'priorityMode' || id.startsWith('dropPet') || id === 'petsIncludeActive' || id === 'petsEqualizeLevel' || id === 'mountEqualizeLevel' || e.target.closest('#skillsPoolBox')) return;
+        if (
+          id === 'kind' || id === 'priorityMode' ||
+          id.startsWith('dropPet') || id.startsWith('dropMount') ||
+          id === 'petsIncludeActive' || id === 'petsEqualizeLevel' ||
+          id === 'mountEqualizeLevel' || id === 'mountsIncludeActive' || id === 'mountsEqualizeLevel' ||
+          e.target.closest('#skillsPoolBox') || e.target.closest('#mountsPoolBox') || e.target.closest('#fairyPoolBox')
+        ) return;
         hide();
         if (id === 'slot') syncFormToTarget();
         else if (id === 'age') updateModels();
@@ -2325,7 +2651,9 @@
         e.preventDefault();
         const kind = $('kind').value;
         if (kind === 'pets') { optimizePets(); return; }
+        if (kind === 'mounts') { optimizeMounts(); return; }
         if (kind === 'skills') { optimizeSkillsAndFairy(); return; }
+        if (kind === 'fairy') { optimizeFairyOnly(); return; }
         hide();
 
         const k1 = $('stat').value;
