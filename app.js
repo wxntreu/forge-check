@@ -1337,6 +1337,29 @@
         const collapseRatio = Math.abs(dungeons.mean) / Math.max(0.005, campGain);
         const pureZeroChip = primaryFight.useProg && primaryFight.winsB === 0;
         const dpsDrop = before && after && after.realTotalDps < before.realTotalDps * 0.995;
+        const severeDungDrop = typeof worstDrop === 'number' && worstDrop <= -0.10;
+        if (dpsDrop && severeDungDrop) {
+          const dungName = (typeof worstDungeon !== 'undefined' && worstDungeon) ? worstDungeon.label : 'данж';
+          const dropStr = (100 * worstDrop).toFixed(1);
+          if (!breakthrough) {
+            return {
+              status: 'sell', title: 'Продать',
+              reason: `Рост в кампании (${campDeltaStr}) не стоит потерь: падает общий DPS и обваливается «${dungName}» (${dropStr} п. п.).`
+            };
+          }
+          return {
+            status: 'warn', suggestAutoStages: false, title: 'Спорно (DPS и данж)',
+            reason: `Пробит 0% в кампании (${campDeltaStr}), но падает DPS и обваливается «${dungName}» (${dropStr} п. п.). Надевай, только если уверен.`
+          };
+        }
+        if (!breakthrough && severeDungDrop && typeof camp !== 'undefined' && camp && camp.mean < 0.05) {
+          const dungName = (typeof worstDungeon !== 'undefined' && worstDungeon) ? worstDungeon.label : 'данж';
+          const dropStr = (100 * worstDrop).toFixed(1);
+          return {
+            status: 'warn', suggestAutoStages: false, title: 'Спорно (обвал данжа)',
+            reason: `Небольшой рост в кампании (${campDeltaStr}) не перекрывает обвал «${dungName}» (${dropStr} п. п.). Надевай, только если уверен.`
+          };
+        }
         if (!breakthrough && pureZeroChip && (dungeons.down || dpsDrop)) {
           if (dungeons.down && dpsDrop) {
             return {
