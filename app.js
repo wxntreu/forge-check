@@ -1337,6 +1337,23 @@
         const collapseRatio = Math.abs(dungeons.mean) / Math.max(0.005, campGain);
         const pureZeroChip = primaryFight.useProg && primaryFight.winsB === 0;
         const dpsDrop = before && after && after.realTotalDps < before.realTotalDps * 0.995;
+        const dpsRatio = (before && after && before.realTotalDps > 0) ? (after.realTotalDps / before.realTotalDps) : 1;
+        const heavyDpsDrop = dpsRatio < 0.97;
+        const mildDungDrop = (typeof worstDrop === 'number' && worstDrop <= -0.05) || (summary && summary.dungeons && summary.dungeons.mean < -0.005);
+        const smallCampGain = !breakthrough && summary && summary.camp && summary.camp.mean < 0.05;
+        if (smallCampGain && (heavyDpsDrop || (dpsDrop && mildDungDrop))) {
+          const dpsPct = ((dpsRatio - 1) * 100).toFixed(1);
+          if (heavyDpsDrop && mildDungDrop) {
+            return {
+              status: 'sell', title: 'Продать',
+              reason: `Небольшой рост в кампании (${campDeltaStr}) не стоит падения DPS (${dpsPct}%) и просадки данжей (${dungDeltaStr}).`
+            };
+          }
+          return {
+            status: 'warn', suggestAutoStages: false, title: 'Спорно (падает DPS)',
+            reason: `Небольшой рост в кампании (${campDeltaStr}) ценой падения DPS (${dpsPct}%). Надевай, только если уверен.`
+          };
+        }
         const severeDungDrop = typeof worstDrop === 'number' && worstDrop <= -0.10;
         if (dpsDrop && severeDungDrop) {
           const dungName = (typeof worstDungeon !== 'undefined' && worstDungeon) ? worstDungeon.label : 'данж';
